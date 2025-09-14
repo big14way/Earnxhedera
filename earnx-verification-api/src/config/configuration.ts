@@ -4,7 +4,7 @@ export default () => ({
   
   database: {
     uri: process.env.MONGODB_URI || 'mongodb://localhost:27017',
-    name: process.env.DB_NAME || 'yieldx_verification',
+    name: process.env.DATABASE_NAME || process.env.DB_NAME || 'earnx-verification',
   },
   
   api: {
