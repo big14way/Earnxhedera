@@ -1,15 +1,14 @@
 import { Module } from '@nestjs/common';
-import { ScheduleModule } from '@nestjs/schedule';
-import { Reflector } from '@nestjs/core'; // <-- Add this import
 import { HealthService } from './health.service';
 import { HealthController } from './health.controller';
 import { PingController } from './ping.controller';
 import { PingService } from './ping.service';
-import { PingCron } from './ping.cron';
+// Temporarily disabled PingCron to fix crypto module issue
+// import { PingCron } from './ping.cron';
 
 @Module({
-  imports: [ScheduleModule.forRoot()],
-  providers: [HealthService, PingService, PingCron, Reflector], // <-- Add Reflector here
+  imports: [], // Removed ScheduleModule temporarily
+  providers: [HealthService, PingService], // Removed PingCron temporarily
   controllers: [HealthController, PingController]
 })
 export class HealthModule {}

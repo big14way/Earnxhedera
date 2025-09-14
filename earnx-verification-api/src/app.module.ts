@@ -8,7 +8,8 @@ import { AnalyticsModule } from './analytics/analytics.module';
 import { HealthModule } from './health/health.module';
 import { DatabaseModule } from './database/database.module';
 import { HederaModule } from './hedera/hedera.module';
-import { ScheduleModule } from '@nestjs/schedule';
+// Temporarily disabled ScheduleModule to fix crypto module issue
+// import { ScheduleModule } from '@nestjs/schedule';
 import configuration from './config/configuration';
 
 @Module({
@@ -19,7 +20,7 @@ import configuration from './config/configuration';
       load: [configuration],
       envFilePath: ['.env.local', '.env'],
     }),
-    ScheduleModule.forRoot(),
+    // Temporarily disabled ScheduleModule.forRoot(),
     // Database
     MongooseModule.forRootAsync({
       imports: [ConfigModule],
