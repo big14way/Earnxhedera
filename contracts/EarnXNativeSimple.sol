@@ -7,6 +7,7 @@ import "@openzeppelin/contracts/security/Pausable.sol";
 import "./interfaces/IHederaTokenService.sol";
 import "./interfaces/IHederaConsensusService.sol";
 import "./interfaces/IHederaFileService.sol";
+import "./EarnXChainlinkVerification.sol";
 
 /**
  * @title EarnXNativeSimple
@@ -29,6 +30,9 @@ contract EarnXNativeSimple is ReentrancyGuard, Ownable, Pausable {
     bytes32 public auditTopic;          // Audit trail topic
     bytes32 public verificationTopic;   // Document verification topic
     bytes32 public investmentTopic;     // Investment activity topic
+
+    // ============ CHAINLINK INTEGRATION ============
+    EarnXChainlinkVerification public chainlinkVerification;
     
     // ============ STATE VARIABLES ============
     uint256 public invoiceCounter;

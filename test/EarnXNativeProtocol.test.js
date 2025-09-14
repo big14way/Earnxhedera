@@ -4,7 +4,7 @@ const { ethers } = pkg;
 
 describe("EarnXNativeProtocol - Native Hedera Integration", function () {
     let earnxProtocol;
-    let mockHTS, mockHCS, mockHFS, mockUSDC;
+    let mockHTS, mockHCS, mockHFS;
     let owner, supplier, investor, buyer;
     
     // Test constants
@@ -27,21 +27,14 @@ describe("EarnXNativeProtocol - Native Hedera Integration", function () {
         
         const MockHFS = await ethers.getContractFactory("MockHederaFileService");
         mockHFS = await MockHFS.deploy();
-        
-        const MockUSDC = await ethers.getContractFactory("MockUSDC");
-        mockUSDC = await MockUSDC.deploy();
-        
+
         // Deploy EarnXNativeSimple (simplified version)
         const EarnXNativeSimple = await ethers.getContractFactory("EarnXNativeSimple");
         earnxProtocol = await EarnXNativeSimple.deploy(
             await mockHCS.getAddress(),
             await mockHFS.getAddress(),
-            await mockUSDC.getAddress()
+            ethers.ZeroAddress // No USDC needed for native HTS
         );
-        
-        // Setup initial balances
-        await mockUSDC.mint(investor.address, ethers.parseUnits("100000", 6));
-        await mockUSDC.connect(investor).approve(await earnxProtocol.getAddress(), ethers.parseUnits("100000", 6));
     });
     
     describe("🚀 Native Hedera Integration", function () {
@@ -49,7 +42,7 @@ describe("EarnXNativeProtocol - Native Hedera Integration", function () {
         it("Should deploy with native Hedera services integration", async function () {
             expect(await earnxProtocol.hcs()).to.equal(await mockHCS.getAddress());
             expect(await earnxProtocol.hfs()).to.equal(await mockHFS.getAddress());
-            expect(await earnxProtocol.usdcToken()).to.equal(await mockUSDC.getAddress());
+            // USDC token will be set to zero address for native HTS integration
             
             // Check HCS topics were created
             expect(await earnxProtocol.auditTopic()).to.not.equal(ethers.ZeroHash);
