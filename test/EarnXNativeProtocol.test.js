@@ -3,7 +3,7 @@ import pkg from "hardhat";
 const { ethers } = pkg;
 
 describe("EarnXNativeProtocol - Native Hedera Integration", function () {
-    let earnxProtocol;
+    let earnxProtocol, priceManager;
     let mockHTS, mockHCS, mockHFS;
     let owner, supplier, investor, buyer;
     
@@ -27,6 +27,15 @@ describe("EarnXNativeProtocol - Native Hedera Integration", function () {
         
         const MockHFS = await ethers.getContractFactory("MockHederaFileService");
         mockHFS = await MockHFS.deploy();
+
+        // Deploy Hedera Price Manager with mock feeds
+        const EarnXHederaPriceManager = await ethers.getContractFactory("EarnXHederaPriceManager");
+        priceManager = await EarnXHederaPriceManager.deploy(
+            ethers.ZeroAddress, // Mock ETH/USD feed
+            ethers.ZeroAddress, // Mock USDC/USD feed
+            ethers.ZeroAddress, // Mock BTC/USD feed
+            ethers.ZeroAddress  // Mock LINK/USD feed
+        );
 
         // Deploy EarnXNativeSimple (simplified version)
         const EarnXNativeSimple = await ethers.getContractFactory("EarnXNativeSimple");
@@ -341,5 +350,31 @@ describe("EarnXNativeProtocol - Native Hedera Integration", function () {
             
             expect(investReceipt.gasUsed).to.be.lt(300000); // Less than 300k gas
         });
+    });
+
+    describe("💰 Hedera Price Manager Integration", function () {
+
+        it("Should deploy price manager with correct configuration", async function () {
+            expect(await priceManager.getOwner()).to.equal(owner.address);
+            expect(await priceManager.getPriceDecimals()).to.equal(8);
+            expect(await priceManager.getStalenessThreshold()).to.equal(3600);
+        });
+
+        it("Should have correct version information", async function () {
+            const version = await priceManager.version();
+            expect(version).to.equal("EarnXHederaPriceManager v1.0.0 - Native Hedera Chainlink Integration");
+        });
+
+        it("Should handle price feed errors gracefully", async function () {
+            // With zero address feeds, should revert
+            try {
+                await priceManager.getLatestPrices();
+                expect.fail("Should have reverted");
+            } catch (error) {
+                // Should revert when calling zero address
+                expect(error.message).to.include("reverted");
+            }
+        });
+
     });
 });
