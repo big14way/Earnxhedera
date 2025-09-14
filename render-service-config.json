@@ -1,0 +1,78 @@
+{
+  "name": "earnx-verification-api",
+  "type": "web_service",
+  "repo": "https://github.com/big14way/Earnxhedera.git",
+  "branch": "main",
+  "rootDir": "earnx-verification-api",
+  "buildCommand": "npm install && npm run build",
+  "startCommand": "npm run start:prod",
+  "plan": "starter",
+  "region": "oregon",
+  "runtime": "node",
+  "envVars": [
+    {
+      "key": "NODE_ENV",
+      "value": "production"
+    },
+    {
+      "key": "PORT",
+      "value": "3001"
+    },
+    {
+      "key": "API_VERSION",
+      "value": "v1"
+    },
+    {
+      "key": "MONGODB_URI",
+      "value": "mongodb+srv://earnx-verification:3dINHtIYvjDzuqc9@earnx-mongodb.y9z1gbj.mongodb.net/earnx-verification"
+    },
+    {
+      "key": "DATABASE_NAME",
+      "value": "earnx-verification"
+    },
+    {
+      "key": "HEDERA_NETWORK",
+      "value": "testnet"
+    },
+    {
+      "key": "HEDERA_OPERATOR_ID",
+      "value": "0.0.5785411"
+    },
+    {
+      "key": "HEDERA_OPERATOR_KEY",
+      "value": "0x78ff10808046d337b3cae75f779e860c7526c33c37a3e356bd104b2a52146c9d"
+    },
+    {
+      "key": "THROTTLE_TTL",
+      "value": "60"
+    },
+    {
+      "key": "THROTTLE_LIMIT",
+      "value": "100"
+    },
+    {
+      "key": "LOG_LEVEL",
+      "value": "info"
+    },
+    {
+      "key": "CORS_ORIGIN",
+      "value": "*"
+    },
+    {
+      "key": "MAX_FILE_SIZE",
+      "value": "10485760"
+    },
+    {
+      "key": "ALLOWED_FILE_TYPES",
+      "value": "pdf,jpg,jpeg,png,doc,docx"
+    },
+    {
+      "key": "RATE_LIMIT_WINDOW_MS",
+      "value": "900000"
+    },
+    {
+      "key": "RATE_LIMIT_MAX_REQUESTS",
+      "value": "100"
+    }
+  ]
+}

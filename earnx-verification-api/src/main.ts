@@ -7,12 +7,21 @@ import { AppModule } from './app.module';
 import axios from 'axios';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, {
-    logger: ['log', 'error', 'warn', 'debug', 'verbose'],
-  });
+  try {
+    console.log('🚀 Starting EarnX Verification API...');
 
-  const configService = app.get(ConfigService);
-  const port = configService.get<number>('PORT', 3000);
+    const app = await NestFactory.create(AppModule, {
+      logger: ['log', 'error', 'warn', 'debug', 'verbose'],
+    });
+
+    const configService = app.get(ConfigService);
+    const port = configService.get<number>('PORT', 3001);
+
+    console.log(`📡 Configured port: ${port}`);
+    console.log(`🌍 Environment: ${configService.get('NODE_ENV', 'development')}`);
+    console.log(`🔗 MongoDB URI configured: ${configService.get('MONGODB_URI') ? 'Yes' : 'No'}`);
+    console.log(`⚡ Hedera Network: ${configService.get('HEDERA_NETWORK', 'Not configured')}`);
+    console.log(`🔑 Hedera Operator ID: ${configService.get('HEDERA_OPERATOR_ID', 'Not configured')}`);
 
   // Set global prefix for all routes
   app.setGlobalPrefix('api/v1');
@@ -84,24 +93,31 @@ async function bootstrap() {
     },
   });
 
-  await app.listen(port);
+    console.log('🔄 Starting server...');
+    await app.listen(port, '0.0.0.0');
 
-  // Self-ping every 15 minutes to keep the service alive (for Render free tier)
-  const PING_URL = process.env.PING_URL || `http://localhost:${port}/ping`;
-  setInterval(() => {
-    axios.get(PING_URL)
-      .then(() => console.log(`[Self-Ping] Pinged ${PING_URL} to keep service alive.`))
-      .catch((err) => console.error('[Self-Ping] Ping failed:', err.message));
-  }, 15 * 60 * 1000); // 15 minutes
+    console.log('✅ EarnX Verification API successfully started!');
+    console.log(`🚀 Server running on port ${port}`);
+    console.log(`📋 API Documentation: http://localhost:${port}/docs`);
+    console.log(`🔍 Health Check: http://localhost:${port}/api/v1/hedera/health`);
+    console.log('');
+    console.log('🎯 Ready for Chainlink Functions integration on Hedera!');
+    console.log('💡 Test verification: POST /api/v1/verification/verify-documents');
+    console.log('📈 View analytics: GET /api/v1/analytics/dashboard');
 
-  console.log('🚀 EarnX Verification API running on port', port);
-  console.log(`📋 API Documentation: http://localhost:${port}/docs`);
-  console.log(`🔍 Health Check: http://localhost:${port}/api/v1/health`);
-  console.log(`📊 Environment: ${configService.get('NODE_ENV', 'development')}`);
-  console.log('');
-  console.log('🎯 Ready for Chainlink Functions integration on Hedera!');
-  console.log('💡 Test verification: POST /api/v1/verification/verify-documents');
-  console.log('📈 View analytics: GET /api/v1/analytics/dashboard');
+    // Self-ping every 15 minutes to keep the service alive (for Render free tier)
+    const PING_URL = process.env.PING_URL || `http://localhost:${port}/api/v1/ping`;
+    setInterval(() => {
+      axios.get(PING_URL)
+        .then(() => console.log(`[Self-Ping] Pinged ${PING_URL} to keep service alive.`))
+        .catch((err) => console.error('[Self-Ping] Ping failed:', err.message));
+    }, 15 * 60 * 1000); // 15 minutes
+
+  } catch (error) {
+    console.error('❌ Failed to start EarnX API:', error);
+    console.error('Stack trace:', error.stack);
+    process.exit(1);
+  }
 }
 
 bootstrap().catch((error) => {
