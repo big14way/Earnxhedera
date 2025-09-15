@@ -62,9 +62,10 @@ async function main() {
     await priceManager.waitForDeployment();
     console.log("✅ EarnXHederaPriceManager deployed to:", await priceManager.getAddress());
 
-    // ============ DEPLOY CHAINLINK VERIFICATION ============
-    console.log("\n🔗 Deploying Chainlink Verification...");
-    
+    // ============ DEPLOY VERIFICATION OPTIONS ============
+    console.log("\n🔗 Deploying Verification Systems...");
+
+    // Option 1: Chainlink Verification (requires subscription)
     const EarnXChainlinkVerification = await ethers.getContractFactory("EarnXChainlinkVerification");
     const chainlinkVerification = await EarnXChainlinkVerification.deploy(
         CHAINLINK_SUBSCRIPTION_ID,
@@ -73,6 +74,15 @@ async function main() {
     );
     await chainlinkVerification.waitForDeployment();
     console.log("✅ EarnXChainlinkVerification deployed to:", await chainlinkVerification.getAddress());
+
+    // Option 2: Pure Hedera Verification (no external dependencies)
+    const EarnXHederaVerification = await ethers.getContractFactory("EarnXHederaVerification");
+    const hederaVerification = await EarnXHederaVerification.deploy(
+        await mockHCS.getAddress(),
+        await mockHFS.getAddress()
+    );
+    await hederaVerification.waitForDeployment();
+    console.log("✅ EarnXHederaVerification deployed to:", await hederaVerification.getAddress());
     
     // ============ DEPLOY EARNX NATIVE SIMPLE ============
     console.log("\n🌟 Deploying EarnX Native Protocol...");
@@ -110,6 +120,7 @@ async function main() {
         contracts: {
             EarnXNativeSimple: await earnxProtocol.getAddress(),
             EarnXChainlinkVerification: await chainlinkVerification.getAddress(),
+            EarnXHederaVerification: await hederaVerification.getAddress(),
             EarnXHederaPriceManager: await priceManager.getAddress(),
             MockHederaTokenService: await mockHTS.getAddress(),
             MockHederaConsensusService: await mockHCS.getAddress(),
@@ -135,6 +146,7 @@ async function main() {
     console.log("=====================================");
     console.log("📋 EarnX Protocol:", await earnxProtocol.getAddress());
     console.log("🔗 Chainlink Verification:", await chainlinkVerification.getAddress());
+    console.log("🌟 Hedera Native Verification:", await hederaVerification.getAddress());
     console.log("💰 Hedera Price Manager:", await priceManager.getAddress());
     console.log("📄 Deployment saved to:", deploymentPath);
     console.log("");
