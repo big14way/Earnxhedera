@@ -1,4 +1,4 @@
-// src/App.tsx - Complete YieldX App with URL Persistence
+// src/App.tsx - Complete EarnX App with URL Persistence
 import React, { useState, useEffect } from 'react';
 // @ts-ignore
 import { WagmiProvider } from 'wagmi';
@@ -10,13 +10,13 @@ import { Navigation } from './components/layout/Navigation';
 import { Footer } from './components/layout/Footer';
 import { LandingPage } from './components/pages/LandingPage';
 import { Dashboard } from './components/pages/Dashboard';
-import  InvestPage  from './components/pages/InvestPage';
+import InvestPage from './components/pages/InvestPage';
 import { SubmitInvoice } from './components/pages/SubmitInvoice';
 // import { NFTInvoiceGallery } from './components/NFTInvoiceGallery';
 
 import { VideoModal } from './components/ui/VideoModal';
-import { useYieldX } from './hooks/useYieldX';
-import { useInvestmentCommittee } from './hooks/useInvestmentCommittee';
+import { useEarnX } from './hooks/useEarnX';
+
 // import { useNFTInvoiceSystem } from './hooks/useNFTIvoiceSystem';
 
 const queryClient = new QueryClient();
@@ -53,7 +53,7 @@ function AppContent() {
   const [showVideo, setShowVideo] = useState<boolean>(false);
 
   // Hooks for blockchain integration
-  const { isConnected, submitInvoice, loading } = useYieldX();
+  const { isConnected, submitInvoice, loading } = useEarnX();
   // const { isCommitteeMember, committeeRole } = useInvestmentCommittee();
   // const { getNFTStats } = useNFTInvoiceSystem();
 
@@ -114,14 +114,14 @@ function AppContent() {
         )}
         
         {activeTab === 'dashboard' && (
-          <Dashboard 
+          <Dashboard
           setActiveTab={handleTabChange}
         />
         )}
-        
+
         {activeTab === 'invest' && (
-          <InvestPage 
-           
+          <InvestPage
+
           />
         )}
         

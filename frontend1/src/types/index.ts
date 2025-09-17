@@ -1,4 +1,4 @@
-// src/types.ts - Complete YieldX Protocol Types
+// src/types.ts - Complete EarnX Protocol Types
 import { LucideIcon } from 'lucide-react';
 
 // ===== NAVIGATION & UI TYPES =====
@@ -51,6 +51,8 @@ export interface SubmitInvoiceForm {
   destination: string;
   description: string;
   originCountry: string;
+  dueDate: string;
+  documents: File[];
 }
 
 export interface ContractAddresses {

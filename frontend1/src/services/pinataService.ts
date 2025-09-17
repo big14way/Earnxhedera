@@ -146,17 +146,17 @@ export class PinataService {
 
       // Create form data
       const formData = new FormData();
-      formData.append('file', blob, `yieldx-nft-${nft.tokenId}.svg`);
+      formData.append('file', blob, `earnx-nft-${nft.tokenId}.svg`);
 
       // Pinata metadata
       const metadata = {
-        name: `YieldX NFT #${nft.tokenId} Image`,
+        name: `EarnX NFT #${nft.tokenId} Image`,
         keyvalues: {
           tokenId: nft.tokenId.toString(),
           commodity: nft.commodity,
           type: 'nft-image',
           status: nft.status.toString(),
-          collection: 'yieldx-invoices'
+          collection: 'earnx-invoices'
         }
       };
       formData.append('pinataMetadata', JSON.stringify(metadata));
@@ -228,7 +228,7 @@ export class PinataService {
       
       // Add additional IPFS-specific metadata
       metadata.image_data = null; // Clear data URL since we have IPFS
-      metadata.external_url = `https://yieldx.finance/nft/${nft.tokenId}`;
+      metadata.external_url = `https://earnx.finance/nft/${nft.tokenId}`;
       metadata.animation_url = null;
 
       // Convert to blob
@@ -238,17 +238,17 @@ export class PinataService {
 
       // Create form data
       const formData = new FormData();
-      formData.append('file', jsonBlob, `yieldx-nft-${nft.tokenId}-metadata.json`);
+      formData.append('file', jsonBlob, `earnx-nft-${nft.tokenId}-metadata.json`);
 
       // Pinata metadata
       const pinataMetadata = {
-        name: `YieldX NFT #${nft.tokenId} Metadata`,
+        name: `EarnX NFT #${nft.tokenId} Metadata`,
         keyvalues: {
           tokenId: nft.tokenId.toString(),
           commodity: nft.commodity,
           type: 'nft-metadata',
           status: nft.status.toString(),
-          collection: 'yieldx-invoices',
+          collection: 'earnx-invoices',
           imageHash: imageIpfsHash
         }
       };
@@ -395,7 +395,7 @@ export class PinataService {
     if (!this.config.jwt) return [];
 
     try {
-      const response = await fetch('https://api.pinata.cloud/data/pinList?status=pinned&metadata[keyvalues][collection]=yieldx-invoices', {
+      const response = await fetch('https://api.pinata.cloud/data/pinList?status=pinned&metadata[keyvalues][collection]=earnx-invoices', {
         method: 'GET',
         headers: {
           'Authorization': `Bearer ${this.config.jwt}`

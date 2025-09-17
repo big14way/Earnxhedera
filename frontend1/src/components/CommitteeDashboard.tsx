@@ -30,7 +30,7 @@
 //   Wifi,
 //   WifiOff
 // } from 'lucide-react';
-// import { useYieldX } from '../hooks/useYieldX';
+// import { useEarnX } from '../hooks/useEarnX';
 
 // interface CommitteeDashboardProps {
 //   setActiveTab?: (tab: string) => void;
@@ -95,7 +95,7 @@
 //     refreshBalance,
 //     usdcBalance,
 //     committeeMembers: blockchainCommitteeMembers // Get real committee members from blockchain
-//   } = useYieldX();
+//   } = useEarnX();
 
 //   // Check if user is owner by comparing address with deployer
 //   const isOwner = address && (
@@ -592,8 +592,8 @@
 //           console.log(`❌ Failed to remove member from blockchain: ${result?.error || 'Unknown error'}`);
 //         }
 //       } else {
-//         console.log('❌ removeCommitteeMember function not available in useYieldX hook');
-//         console.log('⚠️ You need to add removeCommitteeMember function to your useYieldX.ts hook');
+//         console.log('❌ removeCommitteeMember function not available in useEarnX hook');
+//         console.log('⚠️ You need to add removeCommitteeMember function to your useEarnX.ts hook');
         
 //         // For now, just remove locally with a warning
 //         setCommitteeMembers(prev => prev.filter(member => 

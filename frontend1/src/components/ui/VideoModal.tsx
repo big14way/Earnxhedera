@@ -13,7 +13,7 @@ export function VideoModal({ isOpen, onClose, onTryDemo }: VideoModalProps) {
     <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl p-8 max-w-2xl w-full">
         <div className="flex items-center justify-between mb-6">
-          <h3 className="text-2xl font-bold text-slate-900">YieldX Demo</h3>
+          <h3 className="text-2xl font-bold text-slate-900">EarnX Demo</h3>
           <button 
             onClick={onClose}
             className="text-slate-400 hover:text-slate-600 text-2xl"

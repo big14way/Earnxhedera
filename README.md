@@ -282,20 +282,20 @@ Experience the complete trade finance cycle:
 ### 1. **Invoice Submission** (African Exporter)
 - Submit Nigerian cocoa export invoice ($50,000)
 - Upload trade documents (bill of lading, certificate of origin)
-- **Chainlink Functions** verifies via Nigeria Export Promotion Council API
+- **Hedera Consensus Service** verifies via Nigeria Export Promotion Council API
 - Receive risk score (25%) and credit rating (B+)
 
-### 2. **Verification Process** (Chainlink Oracles)
-- Functions call trade verification APIs
-- Price feeds validate commodity pricing
-- VRF ensures fair processing order
+### 2. **Verification Process** (Hedera Network)
+- Consensus Service calls trade verification APIs
+- **Pyth Network** price feeds validate commodity pricing
+- Hedera Token Service ensures fair processing order
 - Smart contract updates invoice status
 
-### 3. **Investment Round** (DeFi Investors) 
+### 3. **Investment Round** (DeFi Investors)
 - Browse verified invoices with live risk data
 - Invest USDC with expected 12% APR
-- **Chainlink Automation** manages fund distribution
-- Receive ERC-721 NFT representing investment share
+- **Hedera Smart Contracts** manage fund distribution
+- Receive HTS NFT representing investment share
 
 ### 4. **Yield Distribution** (Automated)
 - Invoice matures after 60 days
@@ -476,7 +476,7 @@ MIT License - see [LICENSE](LICENSE) file for details.
 
 **Built with ❤️ for African Trade Finance**
 
-*Empowering African SMEs with instant liquidity through native Hedera DLT innovation, Chainlink oracles, and enterprise-grade architecture.*
+*Empowering African SMEs with instant liquidity through native Hedera DLT innovation, Pyth Network price feeds, and enterprise-grade architecture.*
 
 ---
 

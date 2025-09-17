@@ -34,21 +34,21 @@ export function LandingPage({
               {/* Badge */}
               <div className="inline-flex items-center bg-white border border-gray-200 px-4 py-2 rounded-full text-sm font-medium text-gray-700 shadow-sm">
                 <div className="w-2 h-2 bg-green-400 rounded-full mr-2 animate-pulse"></div>
-                Live on Sepolia Testnet
+                Live on Hedera Testnet
               </div>
               
               {/* Main headline */}
               <div className="space-y-6">
                 <h1 className="text-5xl md:text-6xl font-bold text-gray-900 leading-tight">
-                  African Trade Finance
+                  Bridging Africa's
                   <span className="block bg-gradient-to-r from-blue-600 to-emerald-600 bg-clip-text text-transparent">
-                    Meets DeFi
+                    $81B Trade Gap
                   </span>
                 </h1>
-                
+
                 <p className="text-xl text-gray-600 leading-relaxed">
-                  Tokenize export invoices. Unlock global capital. 
-                  Earn sustainable yields from real African trade.
+                  Democratizing trade finance for African SMEs through blockchain innovation.
+                  Connect exporters with global investors for instant liquidity.
                 </p>
               </div>
 
@@ -128,10 +128,10 @@ export function LandingPage({
         <div className="max-w-7xl mx-auto px-6">
           <div className="text-center mb-16">
             <h2 className="text-3xl md:text-5xl font-bold text-gray-900 mb-4">
-              How YieldX Works
+              How EarnX Works
             </h2>
             <p className="text-xl text-gray-600 max-w-2xl mx-auto">
-              Three simple steps to bridge African trade with global DeFi
+              Three simple steps to unlock instant liquidity for African trade
             </p>
           </div>
           
@@ -167,7 +167,7 @@ export function LandingPage({
                   <div className="text-center text-emerald-700 space-y-2">
                     <Shield className="w-12 h-12 mx-auto" />
                     <div className="text-sm font-medium">Automated Verification</div>
-                    <div className="text-xs opacity-80">Chainlink Functions + Gov API</div>
+                    <div className="text-xs opacity-80">Hedera Consensus + Gov API</div>
                   </div>
                 </div>
                 <div className="absolute -top-2 -right-2 w-8 h-8 bg-emerald-500 text-white rounded-full flex items-center justify-center text-sm font-bold shadow-lg">
@@ -177,7 +177,7 @@ export function LandingPage({
               <div>
                 <h3 className="text-xl font-semibold text-gray-900 mb-3">Real-Time Verification</h3>
                 <p className="text-gray-600">
-                  Chainlink Functions instantly verifies invoices by calling official government APIs—no human committee needed.
+                  Hedera Consensus Service instantly verifies invoices by calling official government APIs—no human committee needed.
                 </p>
               </div>
             </div>
@@ -213,10 +213,10 @@ export function LandingPage({
         <div className="max-w-7xl mx-auto px-6 text-center">
           <div className="space-y-6 mb-16">
             <h2 className="text-3xl md:text-5xl font-bold text-white">
-              Bridging the $40B Gap
+              Solving the $81B Crisis
             </h2>
             <p className="text-xl text-gray-300 max-w-3xl mx-auto">
-              Connecting African SMEs to global capital through transparent, blockchain-powered trade finance
+              African SMEs lose $81B annually due to trade finance gaps. We're changing that with blockchain innovation.
             </p>
           </div>
           

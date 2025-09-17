@@ -44,22 +44,22 @@ const IPFSTestComponent = () => {
 
     try {
       // Create a test file
-      const testContent = `Hello from YieldX Protocol! 
+      const testContent = `Hello from EarnX Protocol!
       Test upload at: ${new Date().toISOString()}
       Random ID: ${Math.random().toString(36).substring(7)}`;
-      
+
       const testBlob = new Blob([testContent], { type: 'text/plain' });
-      const testFile = new File([testBlob], 'yieldx-test.txt', { type: 'text/plain' });
+      const testFile = new File([testBlob], 'earnx-test.txt', { type: 'text/plain' });
 
       addResult(`📁 Created test file: ${testFile.name} (${testFile.size} bytes)`);
 
       // Upload to IPFS
       const result = await pinataService.uploadFile(testFile, {
-        name: 'YieldX Protocol Test Upload',
+        name: 'EarnX Protocol Test Upload',
         keyvalues: {
           test: 'true',
           timestamp: new Date().toISOString(),
-          app: 'yieldx-protocol'
+          app: 'earnx-protocol'
         }
       });
 
@@ -89,7 +89,7 @@ const IPFSTestComponent = () => {
 
     try {
       const result = await pinataService.uploadFile(file, {
-        name: `YieldX Document - ${file.name}`,
+        name: `EarnX Document - ${file.name}`,
         keyvalues: {
           documentType: 'user_test',
           timestamp: new Date().toISOString(),

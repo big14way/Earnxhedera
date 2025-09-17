@@ -1,9 +1,9 @@
 // src/components/layout/Navigation.tsx - Fully Responsive Tab Navigation
 import React, { useState } from 'react';
 import { ConnectButton } from '@rainbow-me/rainbowkit';
-import { 
+import {
   Home, BarChart3, TrendingUp, FileText, Coins, Users, Shield,
-  Sparkles, Menu, X
+  Sparkles, Menu, X, Zap
 } from 'lucide-react';
 import { TabId } from '../../types/index';
 
@@ -81,8 +81,8 @@ export function Navigation({
             </div>
             <div className="min-w-0">
               <h1 className="text-sm sm:text-lg lg:text-xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent truncate">
-                <span className="hidden sm:inline">YieldX Protocol</span>
-                <span className="sm:hidden">YieldX</span>
+                <span className="hidden sm:inline">EarnX Protocol</span>
+                <span className="sm:hidden">EarnX</span>
               </h1>
               <p className="text-xs text-gray-500 hidden lg:block">Trade Finance Platform</p>
             </div>
@@ -311,15 +311,15 @@ export function Navigation({
             <div className="flex items-center gap-2 sm:gap-4 text-gray-600 min-w-0">
               <span className="flex items-center gap-1 flex-shrink-0">
                 <div className="w-1.5 h-1.5 sm:w-2 sm:h-2 bg-green-500 rounded-full"></div>
-                <span className="hidden sm:inline">Live on Sepolia</span>
+                <span className="hidden sm:inline">Live on Hedera</span>
                 <span className="sm:hidden">Live</span>
               </span>
-              <span className="hidden md:inline whitespace-nowrap">Powered by Chainlink</span>
+              <span className="hidden md:inline whitespace-nowrap">Powered by Pyth Network</span>
             </div>
             <div className="text-gray-500 text-xs sm:text-sm text-right min-w-0 truncate">
               {activeTab === 'home' && (
                 <>
-                  <span className="hidden sm:inline">Welcome to YieldX Protocol</span>
+                  <span className="hidden sm:inline">Welcome to EarnX Protocol</span>
                   <span className="sm:hidden">Welcome</span>
                 </>
               )}

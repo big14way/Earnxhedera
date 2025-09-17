@@ -11,7 +11,7 @@ interface VerificationData {
   buyerVerified: boolean;
   commodityAuthentic: boolean;
   priceVerified: boolean;
-  chainlinkDataConfirmed: boolean;
+  hederaDataConfirmed: boolean;
   riskScore: number;
   verificationLevel: 'basic' | 'enhanced' | 'premium';
 }
@@ -47,7 +47,7 @@ export const InvoiceVerification: React.FC<InvoiceVerificationProps> = ({
     buyerVerified: Math.random() > 0.4,
     commodityAuthentic: Math.random() > 0.1,
     priceVerified: Math.random() > 0.2,
-    chainlinkDataConfirmed: true, // Always true since we have Chainlink
+    hederaDataConfirmed: true, // Always true since we have Hedera
     riskScore: Math.floor(Math.random() * 100),
     verificationLevel: Math.random() > 0.6 ? 'premium' : Math.random() > 0.3 ? 'enhanced' : 'basic'
   });
@@ -60,7 +60,7 @@ export const InvoiceVerification: React.FC<InvoiceVerificationProps> = ({
         // Update verification status
         setVerificationData(prev => ({
           ...prev,
-          chainlinkDataConfirmed: true
+          hederaDataConfirmed: true
         }));
       }
     } catch (error) {
@@ -126,7 +126,7 @@ export const InvoiceVerification: React.FC<InvoiceVerificationProps> = ({
     { key: 'buyerVerified', label: 'Buyer Verification', icon: CheckCircle },
     { key: 'commodityAuthentic', label: 'Commodity Authentication', icon: Globe },
     { key: 'priceVerified', label: 'Price Verification', icon: AlertTriangle },
-    { key: 'chainlinkDataConfirmed', label: 'Chainlink Oracle Data', icon: ExternalLink },
+    { key: 'hederaDataConfirmed', label: 'Hedera Network Data', icon: ExternalLink },
   ];
 
   return (

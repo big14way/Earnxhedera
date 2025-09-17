@@ -4,7 +4,7 @@ class PingService {
   private intervalId: NodeJS.Timeout | null = null;
   private apiUrl: string;
 
-  constructor(apiUrl: string = 'https://yieldx.onrender.com') {
+  constructor(apiUrl: string = 'https://earnx-hedera-protocol.onrender.com') {
     this.apiUrl = apiUrl;
   }
 
@@ -17,7 +17,7 @@ class PingService {
         method: 'GET',
         headers: {
           'Content-Type': 'application/json',
-          'User-Agent': 'YieldX-PingService/1.0'
+          'User-Agent': 'EarnX-PingService/1.0'
         },
         signal: AbortSignal.timeout(10000) // 10 second timeout
       });
@@ -64,7 +64,7 @@ class PingService {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'User-Agent': 'YieldX-PingService/1.0'
+          'User-Agent': 'EarnX-PingService/1.0'
         },
         body: JSON.stringify(testData),
         signal: AbortSignal.timeout(15000) // 15 second timeout for verification
@@ -96,7 +96,7 @@ class PingService {
         method: 'GET',
         headers: {
           'Content-Type': 'application/json',
-          'User-Agent': 'YieldX-PingService/1.0'
+          'User-Agent': 'EarnX-PingService/1.0'
         },
         signal: AbortSignal.timeout(5000) // 5 second timeout
       });

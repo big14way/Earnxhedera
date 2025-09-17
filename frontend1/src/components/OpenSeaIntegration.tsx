@@ -47,7 +47,7 @@
 //     const url = URL.createObjectURL(blob);
 //     const a = document.createElement('a');
 //     a.href = url;
-//     a.download = `yieldx-nft-${nft.tokenId}-metadata.json`;
+//     a.download = `earnx-nft-${nft.tokenId}-metadata.json`;
 //     a.click();
 //     URL.revokeObjectURL(url);
 //   };
@@ -80,7 +80,7 @@
 //                 <div className="space-y-4">
 //                   <img
 //                     src={imageURL}
-//                     alt={`YieldX NFT #${nft.tokenId}`}
+//                     alt={`EarnX NFT #${nft.tokenId}`}
 //                     className="w-full max-w-sm mx-auto rounded-lg shadow-lg border"
 //                   />
 //                   <div className="flex justify-center gap-2">
@@ -324,7 +324,7 @@
 //           <h4 className="font-semibold text-gray-900 mb-3">Sample Smart Contract Code</h4>
 //           <div className="bg-gray-900 text-green-400 p-4 rounded-lg overflow-x-auto">
 //             <pre className="text-sm">
-// {`// Add to your YieldXInvoiceNFT contract
+// {`// Add to your EarnXInvoiceNFT contract
 // function tokenURI(uint256 tokenId) public view returns (string memory) {
 //     require(_exists(tokenId), "Token does not exist");
     
@@ -334,7 +334,7 @@
 //     // Generate metadata JSON
 //     string memory json = Base64.encode(
 //         bytes(string(abi.encodePacked(
-//             '{"name": "YieldX Invoice #', 
+//             '{"name": "EarnX Invoice #',
 //             Strings.toString(tokenId),
 //             ' - ', invoice.commodity,
 //             '", "description": "Tokenized trade finance invoice...",',

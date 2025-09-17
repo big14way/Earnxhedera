@@ -1,0 +1,36 @@
+{
+  "network": "hedera-testnet",
+  "chainId": 296,
+  "timestamp": "2025-09-16T10:12:28.794Z",
+  "deployer": "0x85E271306a058020F0eBb30C45aFd073400E85E5",
+  "contracts": {
+    "MockHederaConsensusService": "0x4ef80A772950708269c4f9a991143E97fD28bB34",
+    "MockHederaFileService": "0x71f1F3719E90F56969334553aC38eF043E6161F3",
+    "EarnXPythPriceManager": "0x058aF11c3593ee587DB6a95b50424811d257ef30",
+    "EarnXHederaVerification": "0x81b5F85ea76c109243C110acF376670C5a408fF4",
+    "EarnXChainlinkVerification": "0xE16824F8E0242F6925eF6154B6C0E7fF034c1995",
+    "EarnXNativeSimple": "0xa984D5cFa42D3264EC11A0F43B6140b0496338AC"
+  },
+  "transactions": [
+    {
+      "type": "hcs_initialization",
+      "hash": "0xc305603d62f796b7e8ec4c51dc332dcb6d37678ec05e314e06103e3875ea5234",
+      "gasUsed": "480582"
+    }
+  ],
+  "abis": {
+    "EarnXNativeSimple": "frontend-abis/EarnXNativeSimple.json",
+    "EarnXHederaVerification": "frontend-abis/EarnXHederaVerification.json",
+    "EarnXChainlinkVerification": "frontend-abis/EarnXChainlinkVerification.json",
+    "EarnXPythPriceManager": "frontend-abis/EarnXPythPriceManager.json"
+  },
+  "pythConfig": {
+    "contractAddress": "0xa2aa501b19aff244d90cc15a4cf739d2725b5729",
+    "priceIds": {
+      "ETH_USD": "0xff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace",
+      "BTC_USD": "0xe62df6c8b4c85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43",
+      "USDC_USD": "0xeaa020c61cc479712813461ce153894a96a6c00b21ed0cfc2798d1f9a9e9c94a",
+      "LINK_USD": "0x8ac0c70fff57e9aefdf5edf44b51d62c2d433653cbb2cf5cc06bb115af04d221"
+    }
+  }
+}

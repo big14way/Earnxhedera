@@ -5,8 +5,8 @@
 // import { parseUnits, formatUnits, getAddress } from 'viem';
 
 // // Import your actual contract ABIs
-// import YieldXCoreArtifact from '../abis/YieldXCore.json';
-// import YieldXInvoiceNFTArtifact from '../abis/YieldXInvoiceNFT.json';
+// import EarnXCoreArtifact from '../abis/EarnXCore.json';
+// import EarnXInvoiceNFTArtifact from '../abis/EarnXInvoiceNFT.json';
 // import MockUSDCArtifact from '../abis/MockUSDC.json';
 
 // export enum NFTInvoiceStatus {
@@ -58,9 +58,9 @@
 
 // // ✅ YOUR LATEST SEPOLIA DEPLOYMENT ADDRESSES
 // const CONTRACTS = {
-//   PROTOCOL: getAddress("0xdD4118f2642Da28815C162Dd8a371b21eA52fB16"),  // YieldXCore
+//   PROTOCOL: getAddress("0xdD4118f2642Da28815C162Dd8a371b21eA52fB16"),  // EarnXCore
 //   MOCK_USDC: getAddress("0x47E7e1bdecA7246667B4D8Bb4D0E91008518c6Ed"), // MockUSDC
-//   INVOICE_NFT: getAddress("0x5bdA62CFe4Db1e914F5115dB0A4DD47c213110BA") // YieldXInvoiceNFT
+//   INVOICE_NFT: getAddress("0x5bdA62CFe4Db1e914F5115dB0A4DD47c213110BA") // EarnXInvoiceNFT
 // } as const;
 
 // console.log('🎯 NFT System using latest contracts:', CONTRACTS);
@@ -77,7 +77,7 @@
 //   // Read total supply of NFTs
 //   const { data: totalSupply, refetch: refetchSupply } = useReadContract({
 //     address: CONTRACTS.INVOICE_NFT,
-//     abi: YieldXInvoiceNFTArtifact.abi,
+//     abi: EarnXInvoiceNFTArtifact.abi,
 //     functionName: 'totalSupply',
 //     query: { refetchInterval: 5000 }
 //   });
@@ -85,7 +85,7 @@
 //   // Read user's NFT balance
 //   const { data: userBalance } = useReadContract({
 //     address: CONTRACTS.INVOICE_NFT,
-//     abi: YieldXInvoiceNFTArtifact.abi,
+//     abi: EarnXInvoiceNFTArtifact.abi,
 //     functionName: 'balanceOf',
 //     args: address ? [address] : undefined,
 //     query: { 
@@ -134,7 +134,7 @@
 //       // Submit invoice with documents (triggers VRF + Functions automatically)
 //       const hash = await writeContractAsync({
 //         address: CONTRACTS.PROTOCOL,
-//         abi: YieldXCoreArtifact.abi,
+//         abi: EarnXCoreArtifact.abi,
 //         functionName: 'submitInvoiceWithDocuments',
 //         args: [
 //           commodity,                    // string commodity
@@ -178,7 +178,7 @@
 //       // Get NFT data from NFT contract
 //       const nftData = await publicClient.readContract({
 //         address: CONTRACTS.INVOICE_NFT,
-//         abi: YieldXInvoiceNFTArtifact.abi,
+//         abi: EarnXInvoiceNFTArtifact.abi,
 //         functionName: 'getInvoiceData',
 //         args: [BigInt(tokenId)],
 //       });
@@ -186,7 +186,7 @@
 //       // Get protocol data
 //       const protocolData = await publicClient.readContract({
 //         address: CONTRACTS.PROTOCOL,
-//         abi: YieldXCoreArtifact.abi,
+//         abi: EarnXCoreArtifact.abi,
 //         functionName: 'getInvoiceDetails',
 //         args: [BigInt(tokenId)],
 //       });
@@ -194,7 +194,7 @@
 //       // Get document data
 //       const documentData = await publicClient.readContract({
 //         address: CONTRACTS.PROTOCOL,
-//         abi: YieldXCoreArtifact.abi,
+//         abi: EarnXCoreArtifact.abi,
 //         functionName: 'getInvoiceDocuments',
 //         args: [BigInt(tokenId)],
 //       });
@@ -252,7 +252,7 @@
 
 //       const result = await publicClient.readContract({
 //         address: CONTRACTS.PROTOCOL,
-//         abi: YieldXCoreArtifact.abi,
+//         abi: EarnXCoreArtifact.abi,
 //         functionName: 'getChainlinkData',
 //         args: [BigInt(invoiceId)],
 //       });
@@ -310,7 +310,7 @@
 //       // Then invest in the invoice
 //       const investHash = await writeContractAsync({
 //         address: CONTRACTS.PROTOCOL,
-//         abi: YieldXCoreArtifact.abi,
+//         abi: EarnXCoreArtifact.abi,
 //         functionName: 'investInInvoice',
 //         args: [BigInt(invoiceId), amountWei],
 //       });
@@ -345,7 +345,7 @@
 
 //       const hash = await writeContractAsync({
 //         address: CONTRACTS.PROTOCOL,
-//         abi: YieldXCoreArtifact.abi,
+//         abi: EarnXCoreArtifact.abi,
 //         functionName: 'verifyDocumentWithNotes',
 //         args: [BigInt(invoiceId), documentHash, isValid, notes],
 //       });
@@ -372,7 +372,7 @@
 
 //       const hash = await writeContractAsync({
 //         address: CONTRACTS.PROTOCOL,
-//         abi: YieldXCoreArtifact.abi,
+//         abi: EarnXCoreArtifact.abi,
 //         functionName: 'castVote',
 //         args: [BigInt(invoiceId), approve],
 //       });
@@ -396,7 +396,7 @@
 //     try {
 //       const result = await publicClient.readContract({
 //         address: CONTRACTS.PROTOCOL,
-//         abi: YieldXCoreArtifact.abi,
+//         abi: EarnXCoreArtifact.abi,
 //         functionName: 'getInvoiceDetails',
 //         args: [BigInt(invoiceId)],
 //       });
@@ -434,7 +434,7 @@
 
 //       const hash = await writeContractAsync({
 //         address: CONTRACTS.INVOICE_NFT,
-//         abi: YieldXInvoiceNFTArtifact.abi,
+//         abi: EarnXInvoiceNFTArtifact.abi,
 //         functionName: 'transferFrom',
 //         args: [address, toAddress, BigInt(tokenId)],
 //       });

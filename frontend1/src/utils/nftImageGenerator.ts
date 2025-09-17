@@ -155,12 +155,12 @@ export class NFTImageGenerator {
               stroke-width="2" 
               rx="10"/>
         
-        <!-- YieldX Logo -->
-        <text x="60" y="70" 
-              font-family="Arial, sans-serif" 
-              font-size="24" 
-              font-weight="bold" 
-              fill="${theme.accentColor}">YIELDX</text>
+        <!-- EarnX Logo -->
+        <text x="60" y="70"
+              font-family="Arial, sans-serif"
+              font-size="24"
+              font-weight="bold"
+              fill="${theme.accentColor}">EARNX</text>
         
         <!-- Token ID -->
         <text x="60" y="95" 
@@ -292,10 +292,10 @@ export class NFTImageGenerator {
     const amount = Number(nft.amount) / 1000000;
 
     return {
-      name: `YieldX Invoice #${nft.tokenId} - ${nft.commodity}`,
+      name: `EarnX Invoice #${nft.tokenId} - ${nft.commodity}`,
       description: `Tokenized trade finance invoice from ${nft.exporterName}. This NFT represents a real-world African export invoice worth $${amount.toLocaleString()} USDC, verified by Chainlink oracles and approved by our investment committee. Holders have proportional rights to trade finance returns.`,
       image: imageURL,
-      external_url: `https://yieldx.finance/nft/${nft.tokenId}`,
+      external_url: `https://earnx.finance/nft/${nft.tokenId}`,
       attributes: [
         {
           trait_type: "Commodity",
@@ -364,7 +364,7 @@ export class NFTImageGenerator {
         category: "Trade Finance",
         subcategory: "African Exports",
         blockchain: "Base Sepolia",
-        protocol: "YieldX",
+        protocol: "EarnX",
         verified: nft.chainlinkVerified && nft.committeeApproved
       }
     };
@@ -406,7 +406,7 @@ export class NFTImageGenerator {
       
       const a = document.createElement('a');
       a.href = url;
-      a.download = `yieldx-nft-${nft.tokenId}-${nft.commodity.replace(/\s+/g, '-').toLowerCase()}.svg`;
+      a.download = `earnx-nft-${nft.tokenId}-${nft.commodity.replace(/\s+/g, '-').toLowerCase()}.svg`;
       a.click();
       
       URL.revokeObjectURL(url);
@@ -427,7 +427,7 @@ export class NFTImageGenerator {
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.download = `yieldx-nft-${nft.tokenId}-${nft.commodity.replace(/\s+/g, '-').toLowerCase()}.png`;
+            a.download = `earnx-nft-${nft.tokenId}-${nft.commodity.replace(/\s+/g, '-').toLowerCase()}.png`;
             a.click();
             URL.revokeObjectURL(url);
           }

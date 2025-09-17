@@ -72,7 +72,7 @@ module.exports = {
       accounts: [process.env.HEDERA_PRIVATE_KEY || DEFAULT_PRIVATE_KEY],
       chainId: 296,
       gas: 6000000,
-      gasPrice: 10000000000, // 10 gwei - lower than Ethereum
+      gasPrice: 380000000000, // 380 gwei - Hedera testnet minimum
       timeout: 20000,
     },
     'hedera-mainnet': {
@@ -80,7 +80,7 @@ module.exports = {
       accounts: [process.env.HEDERA_MAINNET_PRIVATE_KEY || DEFAULT_PRIVATE_KEY],
       chainId: 295,
       gas: 6000000,
-      gasPrice: 10000000000,
+      gasPrice: 380000000000, // 380 gwei - Hedera mainnet minimum
       timeout: 20000,
     },
     // Mainnet networks (commented for safety)

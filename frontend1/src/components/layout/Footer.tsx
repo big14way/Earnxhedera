@@ -26,7 +26,7 @@ export function Footer() {
               <div className="bg-gradient-to-br from-emerald-500 to-teal-600 rounded-xl p-2">
                 <TrendingUp size={20} className="text-white" />
               </div>
-              <span className="text-xl font-bold">YieldX</span>
+              <span className="text-xl font-bold">EarnX</span>
             </div>
             <p className="text-slate-400">
               Bridging African trade finance with global DeFi capital through tokenized invoices.
@@ -48,7 +48,7 @@ export function Footer() {
         </div>
         
         <div className="border-t border-slate-800 mt-8 pt-8 text-center text-slate-400">
-          <p>© 2025 YieldX Protocol. Building the future of African trade finance.</p>
+          <p>© 2025 EarnX Protocol. Building the future of African trade finance.</p>
         </div>
       </div>
     </footer>

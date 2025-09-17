@@ -1,0 +1,22 @@
+{
+  "network": "hedera-testnet",
+  "chainId": 296,
+  "timestamp": "2024-12-15T20:30:00.000Z",
+  "deployer": "0x85E271306a058020F0eBb30C45aFd073400E85E5",
+  "contracts": {
+    "MockHederaTokenService": "0x7558DE0cf5d7ae75cD76Ed204cb8372Dc73552bF",
+    "MockHederaConsensusService": "0x1310215C9c294C88603565928f0c0e319e11f889",
+    "MockHederaFileService": "0x22c7f042541A3EFc8aB376E10b223Fe4C4055C78",
+    "EarnXHederaPriceManager": "0x2f62E21A177924f2Dc491395fab8f5C61AB50CE4",
+    "EarnXHederaVerification": "0x18c8722962602633172DF8FcBFD843C417e7Be16",
+    "EarnXChainlinkVerification": "0x278caB9520AfDE19Cffc4Ce7534756FD1C415964",
+    "EarnXNativeSimple": "0xE4993DBF1FB3c88f938DCCD8a4a1c5aB2dF29770"
+  },
+  "status": "deployed",
+  "hashscanUrls": {
+    "EarnXNativeSimple": "https://hashscan.io/testnet/contract/0xE4993DBF1FB3c88f938DCCD8a4a1c5aB2dF29770",
+    "EarnXHederaVerification": "https://hashscan.io/testnet/contract/0x18c8722962602633172DF8FcBFD843C417e7Be16",
+    "EarnXChainlinkVerification": "https://hashscan.io/testnet/contract/0x278caB9520AfDE19Cffc4Ce7534756FD1C415964",
+    "EarnXHederaPriceManager": "https://hashscan.io/testnet/contract/0x2f62E21A177924f2Dc491395fab8f5C61AB50CE4"
+  }
+}

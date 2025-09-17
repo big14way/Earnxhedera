@@ -15,7 +15,7 @@ export function LiveMarketData({ marketData, loading, error }: LiveMarketDataPro
       <div className="flex items-center justify-between mb-4">
         <h3 className="text-lg font-semibold text-slate-800 flex items-center">
           <Zap className="mr-2 text-emerald-500" size={20} />
-          Live Chainlink Data
+          Live Pyth Network Data
         </h3>
         <div className="flex items-center text-emerald-600 text-sm font-medium">
           <div className="w-2 h-2 bg-emerald-500 rounded-full mr-2 animate-pulse"></div>
