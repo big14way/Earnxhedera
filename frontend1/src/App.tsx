@@ -14,6 +14,7 @@ import InvestPage from './components/pages/InvestPage';
 import { SubmitInvoice } from './components/pages/SubmitInvoice';
 // import { NFTInvoiceGallery } from './components/NFTInvoiceGallery';
 
+
 import { VideoModal } from './components/ui/VideoModal';
 import { useEarnX } from './hooks/useEarnX';
 
@@ -29,6 +30,7 @@ const PATH_TO_TAB: Record<string, TabId> = {
   '/submit': 'submit',
   '/nft-marketplace': 'nft-marketplace',
   '/committee': 'committee',
+
 };
 
 // Map tab IDs to URL paths
@@ -39,6 +41,7 @@ const TAB_TO_PATH: Record<TabId, string> = {
   'submit': '/submit',
   'nft-marketplace': '/nft-marketplace',
   'committee': '/committee',
+
 };
 
 function AppContent() {
@@ -133,7 +136,9 @@ function AppContent() {
           <NFTInvoiceGallery />
         )} */}
 
-        
+
+
+
       </main>
 
       <VideoModal 

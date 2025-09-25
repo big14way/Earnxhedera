@@ -439,7 +439,146 @@ async verifyMinimal(@Body() request: MinimalVerificationRequestDto): Promise<{re
 
       return this.verificationService.createChainlinkCompatibleVerification(testData);
     }
-  
+
+    // ============ HYBRID ARCHITECTURE ENDPOINT ============
+    @Post('submit-signed-transaction')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({
+      summary: 'Submit signed transaction to blockchain',
+      description: 'Accepts signed transaction from frontend wallet and submits to Hedera blockchain'
+    })
+    @ApiResponse({
+      status: 200,
+      description: 'Transaction submitted successfully',
+      schema: {
+        type: 'object',
+        properties: {
+          success: { type: 'boolean' },
+          transactionId: { type: 'string' },
+          hashScanUrl: { type: 'string' },
+          invoiceId: { type: 'string' },
+          nftTokenId: { type: 'string' }
+        }
+      }
+    })
+    @ApiResponse({ status: 400, description: 'Invalid transaction data' })
+    async submitSignedTransaction(@Body() request: {
+      verificationId: string;
+      signedTransactionBytes: string;
+      walletAccountId: string;
+      verificationResult: any;
+    }) {
+      this.logger.log(`📤 Submitting signed transaction for verification: ${request.verificationId}`);
+
+      return this.verificationService.submitSignedTransaction(
+        request.verificationId,
+        request.signedTransactionBytes,
+        request.walletAccountId,
+        request.verificationResult
+      );
+    }
+
+    // ============ INVESTMENT OPPORTUNITIES ENDPOINT ============
+    @Get('investment-opportunities')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({
+      summary: 'Get verified invoices available for investment',
+      description: 'Retrieves all verified invoices from blockchain that are available for investment'
+    })
+    @ApiResponse({
+      status: 200,
+      description: 'Investment opportunities retrieved successfully',
+      schema: {
+        type: 'object',
+        properties: {
+          success: { type: 'boolean' },
+          opportunities: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                id: { type: 'string' },
+                invoiceId: { type: 'string' },
+                amount: { type: 'number' },
+                commodity: { type: 'string' },
+                supplierCountry: { type: 'string' },
+                buyerCountry: { type: 'string' },
+                aprBasisPoints: { type: 'number' },
+                transactionId: { type: 'string' },
+                hashScanUrl: { type: 'string' },
+                verified: { type: 'boolean' },
+                availableForInvestment: { type: 'boolean' },
+                createdAt: { type: 'string' }
+              }
+            }
+          },
+          count: { type: 'number' }
+        }
+      }
+    })
+    async getInvestmentOpportunities() {
+      this.logger.log('📊 Fetching investment opportunities from blockchain...');
+
+      return this.verificationService.getInvestmentOpportunities();
+    }
+
+    // ============ NFT GALLERY ENDPOINT ============
+    @Get('nft-gallery')
+    @HttpCode(HttpStatus.OK)
+    @ApiOperation({
+      summary: 'Get NFT gallery from blockchain',
+      description: 'Retrieves all minted invoice NFTs from Hedera blockchain'
+    })
+    @ApiResponse({
+      status: 200,
+      description: 'NFT gallery retrieved successfully',
+      schema: {
+        type: 'object',
+        properties: {
+          success: { type: 'boolean' },
+          nfts: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                tokenId: { type: 'string' },
+                serialNumber: { type: 'number' },
+                fullId: { type: 'string' },
+                name: { type: 'string' },
+                description: { type: 'string' },
+                image: { type: 'string' },
+                invoiceId: { type: 'string' },
+                amount: { type: 'number' },
+                commodity: { type: 'string' },
+                transactionId: { type: 'string' },
+                hashScanUrl: { type: 'string' },
+                hashScanNftUrl: { type: 'string' },
+                verified: { type: 'boolean' },
+                availableForInvestment: { type: 'boolean' },
+                createdAt: { type: 'string' },
+                attributes: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      trait_type: { type: 'string' },
+                      value: { type: 'string' }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          count: { type: 'number' }
+        }
+      }
+    })
+    async getNFTGallery() {
+      this.logger.log('🎨 Fetching NFT gallery from blockchain...');
+
+      return this.verificationService.getNFTGallery();
+    }
+
     // ============ EXISTING ENDPOINTS (UNCHANGED) ============
     @Get('status/:verificationId')
     @ApiOperation({ 

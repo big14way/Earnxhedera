@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { MongooseModule } from '@nestjs/mongoose';
+// import { MongooseModule } from '@nestjs/mongoose';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { CacheModule } from '@nestjs/cache-manager';
 import { VerificationModule } from './verification/verification.module';
@@ -21,19 +21,19 @@ import configuration from './config/configuration';
       envFilePath: ['.env.local', '.env'],
     }),
     // Temporarily disabled ScheduleModule.forRoot(),
-    // Database
-    MongooseModule.forRootAsync({
-      imports: [ConfigModule],
-      useFactory: async (configService: ConfigService) => ({
-        uri: configService.get<string>('database.uri'),
-        dbName: configService.get<string>('database.name'),
-        retryWrites: true,
-        w: 'majority',
-        serverSelectionTimeoutMS: 5000,
-        socketTimeoutMS: 45000,
-      }),
-      inject: [ConfigService],
-    }),
+    // Database - Temporarily disabled for development
+    // MongooseModule.forRootAsync({
+    //   imports: [ConfigModule],
+    //   useFactory: async (configService: ConfigService) => ({
+    //     uri: configService.get<string>('database.uri'),
+    //     dbName: configService.get<string>('database.name'),
+    //     retryWrites: true,
+    //     w: 'majority',
+    //     serverSelectionTimeoutMS: 5000,
+    //     socketTimeoutMS: 45000,
+    //   }),
+    //   inject: [ConfigService],
+    // }),
 
     // Rate limiting
     ThrottlerModule.forRootAsync({

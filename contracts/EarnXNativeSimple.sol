@@ -8,6 +8,7 @@ import "./interfaces/IHederaTokenService.sol";
 import "./interfaces/IHederaConsensusService.sol";
 import "./interfaces/IHederaFileService.sol";
 import "./EarnXChainlinkVerification.sol";
+import "./EarnXHCSVerification.sol";
 
 /**
  * @title EarnXNativeSimple
@@ -31,8 +32,9 @@ contract EarnXNativeSimple is ReentrancyGuard, Ownable, Pausable {
     bytes32 public verificationTopic;   // Document verification topic
     bytes32 public investmentTopic;     // Investment activity topic
 
-    // ============ CHAINLINK INTEGRATION ============
+    // ============ VERIFICATION SYSTEMS ============
     EarnXChainlinkVerification public chainlinkVerification;
+    EarnXHCSVerification public hcsVerification;
     
     // ============ STATE VARIABLES ============
     uint256 public invoiceCounter;
@@ -56,6 +58,8 @@ contract EarnXNativeSimple is ReentrancyGuard, Ownable, Pausable {
         bytes32 documentFileId;     // HFS file ID for documents
         bytes32 auditTrailId;       // HCS audit trail ID
         bool verified;
+        bytes32 hcsVerificationId;  // HCS verification request ID
+        VerificationMethod verificationMethod;
     }
     
     struct Investment {
@@ -76,10 +80,19 @@ contract EarnXNativeSimple is ReentrancyGuard, Ownable, Pausable {
     
     enum InvoiceStatus {
         PENDING,
+        HCS_VERIFICATION_REQUESTED,
         VERIFIED,
+        REJECTED,
         FUNDED,
         PAID,
         DEFAULTED
+    }
+
+    enum VerificationMethod {
+        MANUAL_ADMIN,
+        HCS_CONSENSUS,
+        CHAINLINK_ORACLE,
+        HYBRID
     }
     
     // ============ MAPPINGS ============
@@ -107,7 +120,14 @@ contract EarnXNativeSimple is ReentrancyGuard, Ownable, Pausable {
         address verifier,
         uint256 timestamp
     );
-    
+
+    event InvoiceRejected(
+        uint256 indexed invoiceId,
+        bytes32 indexed auditTrailId,
+        address verifier,
+        uint256 timestamp
+    );
+
     event InvestmentMade(
         uint256 indexed invoiceId,
         address indexed investor,
@@ -140,11 +160,13 @@ contract EarnXNativeSimple is ReentrancyGuard, Ownable, Pausable {
     constructor(
         address _hcs,
         address _hfs,
-        address _usdcToken
+        address _usdcToken,
+        address _hcsVerification
     ) {
         hcs = IHederaConsensusService(_hcs);
         hfs = IHederaFileService(_hfs);
         usdcToken = _usdcToken;
+        hcsVerification = EarnXHCSVerification(_hcsVerification);
         
         // Initialize African countries data
         _initializeAfricanCountries();
@@ -165,7 +187,7 @@ contract EarnXNativeSimple is ReentrancyGuard, Ownable, Pausable {
      * @notice Initialize native Hedera tokens (call after deployment)
      * @dev Separated from constructor to avoid deployment issues
      */
-    function initializeNativeTokens() external onlyOwner {
+    function initializeNativeTokens() external payable onlyOwner {
         // Create invoice NFT token using HTS
         IHederaTokenService.HederaToken memory invoiceTokenInfo = IHederaTokenService.HederaToken({
             name: "EarnX Invoice NFT",
@@ -184,7 +206,8 @@ contract EarnXNativeSimple is ReentrancyGuard, Ownable, Pausable {
         });
         
         (int64 responseCode, address tokenAddress) = HTS.createNonFungibleToken(invoiceTokenInfo);
-        require(responseCode == 22, "Invoice NFT creation failed");
+        require(responseCode == 22, string(abi.encodePacked("Invoice NFT creation failed with code: ", uint256(uint64(responseCode)))));
+        require(tokenAddress != address(0), "Invoice NFT address is zero");
         invoiceToken = tokenAddress;
         
         // Create EarnX governance token
@@ -205,7 +228,8 @@ contract EarnXNativeSimple is ReentrancyGuard, Ownable, Pausable {
         });
         
         (responseCode, tokenAddress) = HTS.createFungibleToken(earnxTokenInfo, 1000000000, 18);
-        require(responseCode == 22, "EarnX token creation failed");
+        require(responseCode == 22, string(abi.encodePacked("EarnX token creation failed with code: ", uint256(uint64(responseCode)))));
+        require(tokenAddress != address(0), "EarnX token address is zero");
         earnxToken = tokenAddress;
         
         emit NativeTokensInitialized(invoiceToken, earnxToken, auditTopic);
@@ -215,7 +239,7 @@ contract EarnXNativeSimple is ReentrancyGuard, Ownable, Pausable {
      * @notice Initialize HCS topics (call after deployment)
      * @dev Separated from constructor to avoid deployment issues
      */
-    function initializeHCSTopics() external onlyOwner {
+    function initializeHCSTopics() external payable onlyOwner {
         // Create audit trail topic
         auditTopic = hcs.createTopic(
             "EarnX Protocol Audit Trail",
@@ -260,7 +284,7 @@ contract EarnXNativeSimple is ReentrancyGuard, Ownable, Pausable {
         string memory buyerCountry,
         uint256 dueDate,
         bytes[] memory documents
-    ) external nonReentrant whenNotPaused returns (uint256 invoiceId) {
+    ) external payable nonReentrant whenNotPaused returns (uint256 invoiceId) {
         require(amount > 0, "Amount must be positive");
         require(dueDate > block.timestamp, "Due date must be in future");
         require(africanCountries[supplierCountry].supported, "Country not supported");
@@ -275,6 +299,12 @@ contract EarnXNativeSimple is ReentrancyGuard, Ownable, Pausable {
         // Mint HTS NFT for invoice (mock for testing)
         int64 tokenId = int64(uint64(invoiceId));
         
+        // Process documents into hashes for HCS verification
+        bytes32[] memory documentHashes = new bytes32[](documents.length);
+        for (uint256 i = 0; i < documents.length; i++) {
+            documentHashes[i] = keccak256(documents[i]);
+        }
+
         // Create invoice record
         invoices[invoiceId] = Invoice({
             id: invoiceId,
@@ -287,18 +317,37 @@ contract EarnXNativeSimple is ReentrancyGuard, Ownable, Pausable {
             buyerCountry: buyerCountry,
             dueDate: dueDate,
             aprBasisPoints: _calculateAPR(supplierCountry, commodity, amount),
-            status: InvoiceStatus.PENDING,
+            status: InvoiceStatus.HCS_VERIFICATION_REQUESTED,
             createdAt: block.timestamp,
             documentFileId: documentFileId,
             auditTrailId: bytes32(0),
-            verified: false
+            verified: false,
+            hcsVerificationId: bytes32(0),
+            verificationMethod: VerificationMethod.HCS_CONSENSUS
         });
         
         // Add to supplier's invoices
         supplierInvoices[msg.sender].push(invoiceId);
-        
-        // Create audit trail (mock for testing)
-        bytes32 auditId = keccak256(abi.encodePacked("AUDIT", invoiceId, block.timestamp));
+
+        // Submit to HCS for automated verification
+        bytes32 hcsRequestId = hcsVerification.requestVerification{value: 0.01 ether}(
+            invoiceId,
+            msg.sender,
+            amount,
+            commodity,
+            supplierCountry,
+            buyerCountry,
+            documentHashes
+        );
+
+        invoices[invoiceId].hcsVerificationId = hcsRequestId;
+
+        // Create audit trail
+        bytes32 auditId = hcs.submitAuditTrail(
+            auditTopic,
+            "INVOICE_SUBMITTED_FOR_HCS_VERIFICATION",
+            abi.encode(invoiceId, msg.sender, hcsRequestId, block.timestamp)
+        );
         invoices[invoiceId].auditTrailId = auditId;
         processedAudits[auditId] = true;
         
@@ -493,21 +542,94 @@ contract EarnXNativeSimple is ReentrancyGuard, Ownable, Pausable {
         return (totalInvoices, totalValueLocked_, totalInvestments_, activeInvoices);
     }
     
-    // ============ ADMIN FUNCTIONS ============
-    
-    function verifyInvoice(uint256 invoiceId, address buyer) external onlyOwner {
+    // ============ HCS VERIFICATION FUNCTIONS ============
+
+    /**
+     * @notice Process HCS verification result (called by HCS verification contract)
+     * @param invoiceId The invoice that was verified
+     * @param approved Whether the invoice was approved
+     * @param buyer The verified buyer address
+     */
+    function processHCSVerificationResult(
+        uint256 invoiceId,
+        bool approved,
+        address buyer
+    ) external {
+        require(msg.sender == address(hcsVerification), "Only HCS verification contract");
         require(invoices[invoiceId].id != 0, "Invoice does not exist");
-        require(invoices[invoiceId].status == InvoiceStatus.PENDING, "Invoice already processed");
-        
+        require(invoices[invoiceId].status == InvoiceStatus.HCS_VERIFICATION_REQUESTED, "Invalid status");
+
+        if (approved) {
+            invoices[invoiceId].status = InvoiceStatus.VERIFIED;
+            invoices[invoiceId].buyer = buyer;
+            invoices[invoiceId].verified = true;
+
+            // Create audit trail for successful verification
+            bytes32 auditId = hcs.submitAuditTrail(
+                auditTopic,
+                "INVOICE_VERIFIED_BY_HCS_CONSENSUS",
+                abi.encode(invoiceId, buyer, block.timestamp)
+            );
+
+            emit InvoiceVerified(invoiceId, auditId, address(hcsVerification), block.timestamp);
+        } else {
+            invoices[invoiceId].status = InvoiceStatus.REJECTED;
+
+            // Create audit trail for rejection
+            bytes32 auditId = hcs.submitAuditTrail(
+                auditTopic,
+                "INVOICE_REJECTED_BY_HCS_CONSENSUS",
+                abi.encode(invoiceId, block.timestamp)
+            );
+
+            emit InvoiceRejected(invoiceId, auditId, address(hcsVerification), block.timestamp);
+        }
+    }
+
+    /**
+     * @notice Check HCS verification status for an invoice
+     * @param invoiceId The invoice to check
+     * @return status Current verification status
+     * @return hcsRequestId The HCS verification request ID
+     */
+    function getHCSVerificationStatus(uint256 invoiceId) external view returns (
+        InvoiceStatus status,
+        bytes32 hcsRequestId
+    ) {
+        Invoice memory invoice = invoices[invoiceId];
+        return (invoice.status, invoice.hcsVerificationId);
+    }
+
+    // ============ ADMIN FUNCTIONS ============
+
+    /**
+     * @notice Manual admin verification (fallback method)
+     * @param invoiceId The invoice to verify
+     * @param buyer The buyer address
+     */
+    function verifyInvoiceManual(uint256 invoiceId, address buyer) external onlyOwner {
+        require(invoices[invoiceId].id != 0, "Invoice does not exist");
+        require(
+            invoices[invoiceId].status == InvoiceStatus.PENDING ||
+            invoices[invoiceId].status == InvoiceStatus.HCS_VERIFICATION_REQUESTED,
+            "Invoice already processed"
+        );
+
         invoices[invoiceId].status = InvoiceStatus.VERIFIED;
         invoices[invoiceId].buyer = buyer;
         invoices[invoiceId].verified = true;
-        
-        bytes32 auditId = keccak256(abi.encodePacked("VERIFY_AUDIT", invoiceId, buyer, block.timestamp));
+        invoices[invoiceId].verificationMethod = VerificationMethod.MANUAL_ADMIN;
+
+        // Create audit trail using HCS
+        bytes32 auditId = hcs.submitAuditTrail(
+            auditTopic,
+            "INVOICE_VERIFIED_MANUALLY",
+            abi.encode(invoiceId, buyer, msg.sender, block.timestamp)
+        );
         processedAudits[auditId] = true;
-        
+
         emit InvoiceVerified(invoiceId, auditId, msg.sender, block.timestamp);
-        emit AuditTrailCreated(auditId, verificationTopic, "INVOICE_VERIFIED", msg.sender);
+        emit AuditTrailCreated(auditId, verificationTopic, "INVOICE_VERIFIED_MANUAL", msg.sender);
     }
     
     function addAfricanCountry(

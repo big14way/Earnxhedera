@@ -1,10 +1,12 @@
 // components/pages/InvestPage.tsx - Simplified Investment Page for EarnX
 import React, { useState, useEffect } from 'react';
-import { 
-  DollarSign, TrendingUp, FileText, AlertCircle, CheckCircle, 
-  ExternalLink, Loader2, RefreshCw, Zap, Hash, Clock, Users
+import {
+  DollarSign, TrendingUp, FileText, AlertCircle, CheckCircle,
+  ExternalLink, Loader2, RefreshCw, Zap, Hash, Clock, Users, Info
 } from 'lucide-react';
 import { useEarnX } from '../../hooks/useEarnX';
+import { apiService } from '../../services/api';
+import { hederaBlockchainService } from '../../services/hederaBlockchain';
 
 interface InvestmentOpportunity {
   id: number;
@@ -19,15 +21,18 @@ interface InvestmentOpportunity {
 }
 
 export default function InvestPage() {
-  const { 
-    isConnected, 
-    address, 
+  const {
+    isConnected,
+    address,
     loading,
     error,
     totalInvoices,
     ethPrice,
     usdcPrice,
     investInInvoice,
+    getVerifiedInvoices,
+    mintTestUSDC,
+    getUSDCBalance,
     lastTxHash,
     lastTxUrl,
     isCorrectNetwork,
@@ -39,46 +44,109 @@ export default function InvestPage() {
   const [investmentAmount, setInvestmentAmount] = useState('');
   const [isInvesting, setIsInvesting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{type: 'success' | 'error' | 'info', message: string} | null>(null);
+  const [usdcBalance, setUsdcBalance] = useState('0');
+  const [isMintingUSDC, setIsMintingUSDC] = useState(false);
 
-  // Mock data for demonstration
-  useEffect(() => {
-    const mockOpportunities: InvestmentOpportunity[] = [
-      {
-        id: 1,
-        amount: '15000',
-        commodity: 'Cocoa',
-        supplierCountry: 'NG',
-        buyerCountry: 'DE',
-        dueDate: '2024-12-31',
-        riskScore: 300,
-        expectedReturn: '12.5',
-        status: 'active'
-      },
-      {
-        id: 2,
-        amount: '8500',
-        commodity: 'Coffee',
-        supplierCountry: 'KE',
-        buyerCountry: 'US',
-        dueDate: '2024-11-15',
-        riskScore: 250,
-        expectedReturn: '10.8',
-        status: 'active'
-      },
-      {
-        id: 3,
-        amount: '22000',
-        commodity: 'Gold',
-        supplierCountry: 'ZA',
-        buyerCountry: 'UK',
-        dueDate: '2025-01-20',
-        riskScore: 200,
-        expectedReturn: '8.5',
-        status: 'active'
+  // Load USDC balance
+  const loadUSDCBalance = async () => {
+    if (!isConnected) return;
+    try {
+      const balance = await getUSDCBalance();
+      setUsdcBalance(balance);
+    } catch (error) {
+      console.error('Failed to load USDC balance:', error);
+    }
+  };
+
+  // Handle USDC minting
+  const handleMintUSDC = async (amount: number = 10000) => {
+    setIsMintingUSDC(true);
+    try {
+      const result = await mintTestUSDC(amount);
+      if (result.success) {
+        setStatusMessage({
+          type: 'success',
+          message: `Successfully minted ${amount} test USDC!`
+        });
+        await loadUSDCBalance(); // Refresh balance
+      } else {
+        setStatusMessage({
+          type: 'error',
+          message: result.error || 'Failed to mint USDC'
+        });
       }
-    ];
-    setOpportunities(mockOpportunities);
-  }, []);
+    } catch (error: any) {
+      setStatusMessage({
+        type: 'error',
+        message: error.message || 'Failed to mint USDC'
+      });
+    } finally {
+      setIsMintingUSDC(false);
+    }
+  };
+
+  // Load verified invoices available for investment from blockchain
+  const loadInvestmentOpportunities = async () => {
+    try {
+      console.log('📊 Loading on-chain investment opportunities...');
+      
+      // Fetch real on-chain invoices from HCS
+      const onChainInvoices = await apiService.getOnChainInvoices();
+      console.log('🔗 On-chain invoices:', onChainInvoices);
+      
+      // If no on-chain invoices, try getting from regular API
+      let invoicesToShow = onChainInvoices;
+      if (onChainInvoices.length === 0) {
+        console.log('📋 No on-chain invoices yet, loading from database...');
+        const verifiedInvoices = await getVerifiedInvoices();
+        invoicesToShow = verifiedInvoices;
+      }
+
+      // Convert blockchain invoices to investment opportunities
+      const investmentOpportunities: InvestmentOpportunity[] = invoicesToShow.map((invoice: any) => ({
+        id: parseInt(invoice.invoiceId || invoice.id) || Math.floor(Math.random() * 1000000),
+        amount: invoice.amount,
+        commodity: invoice.commodity,
+        supplierCountry: invoice.supplierCountry,
+        buyerCountry: invoice.buyerCountry,
+        dueDate: invoice.dueDate ? (typeof invoice.dueDate === 'string' ? invoice.dueDate.split('T')[0] : new Date(invoice.dueDate).toISOString().split('T')[0]) : new Date().toISOString().split('T')[0],
+        riskScore: invoice.aprBasisPoints ? invoice.aprBasisPoints / 100 : 12,
+        expectedReturn: invoice.aprBasisPoints ? (invoice.aprBasisPoints / 100).toFixed(1) : invoice.expectedReturn || '12.0',
+        status: invoice.verificationStatus === 'VERIFIED' ? 'active' as const : 'active' as const,
+        nftTokenId: invoice.nftTokenId,
+        nftSerialNumber: invoice.nftSerialNumber,
+        hashScanUrl: invoice.hashScanUrl
+      }));
+
+      setOpportunities(investmentOpportunities);
+      console.log(`✅ Loaded ${investmentOpportunities.length} investment opportunities from blockchain`);
+    } catch (error) {
+      console.error('❌ Failed to load on-chain opportunities:', error);
+      setStatusMessage({
+        type: 'error',
+        message: 'Failed to load investment opportunities. Please try again.'
+      });
+    }
+  };
+
+  // Load data on mount and when connection changes
+  useEffect(() => {
+    loadInvestmentOpportunities();
+    loadUSDCBalance();
+  }, [isConnected]);
+
+  // Calculate potential returns
+  const calculateReturns = (amount: string, expectedReturn: string) => {
+    const principal = parseFloat(amount) || 0;
+    const apr = parseFloat(expectedReturn) / 100;
+    const quarterlyReturn = (principal * apr) / 4; // Assuming 90-day terms
+    return {
+      principal,
+      quarterlyReturn,
+      totalReturn: principal + quarterlyReturn,
+      aprPercentage: expectedReturn
+    };
+  };
 
   const handleInvest = async (invoiceId: number, amount: string) => {
     if (!isConnected || !isCorrectNetwork) {
@@ -93,21 +161,46 @@ export default function InvestPage() {
     setStatusMessage(null);
 
     try {
-      console.log(`💰 Investing ${amount} USDC in Invoice #${invoiceId}`);
+      console.log(`💰 Processing on-chain investment of ${amount} USDC in Invoice #${invoiceId}`);
       
-      const result = await investInInvoice(invoiceId, parseFloat(amount));
+      // Calculate expected return and maturity date
+      const opportunity = opportunities.find(o => o.id === invoiceId);
+      const expectedReturn = opportunity ? 
+        (parseFloat(amount) * (1 + parseFloat(opportunity.expectedReturn) / 100)).toFixed(2) : 
+        (parseFloat(amount) * 1.12).toFixed(2);
+      const maturityDate = opportunity?.dueDate || 
+        new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString();
+      
+      // Process investment on blockchain with token minting
+      const blockchainResult = await apiService.processInvestment({
+        invoiceId: invoiceId.toString(),
+        investor: address || '',
+        amount: amount,
+        expectedReturn: expectedReturn,
+        maturityDate: maturityDate
+      });
 
-      if (result?.success) {
+      if (blockchainResult?.success) {
         setStatusMessage({
           type: 'success',
-          message: `Successfully invested ${amount} USDC in Invoice #${invoiceId}!`
+          message: `✅ Investment successful! ${amount} USDC invested in Invoice #${invoiceId}\n🔗 Transaction: ${blockchainResult.transactionId}\n📊 View on HashScan: ${blockchainResult.hashScanUrl}`
         });
+        
+        // Refresh opportunities and balance
+        await loadInvestmentOpportunities();
+        await loadUSDCBalance();
+        
         setSelectedInvoice(null);
         setInvestmentAmount('');
+        
+        // Open HashScan in new tab if available
+        if (blockchainResult.hashScanUrl) {
+          window.open(blockchainResult.hashScanUrl, '_blank');
+        }
       } else {
         setStatusMessage({
           type: 'error',
-          message: result?.error || 'Investment failed'
+          message: blockchainResult?.error || 'Investment failed'
         });
       }
     } catch (error) {
@@ -285,6 +378,71 @@ export default function InvestPage() {
             </div>
           </div>
         )}
+
+        {/* USDC Management Section */}
+        <div className="bg-white rounded-2xl shadow-lg p-6 mb-8 border border-gray-100">
+          <div className="flex items-center justify-between mb-6">
+            <div>
+              <h2 className="text-xl font-bold text-gray-800 mb-2">💰 USDC Balance</h2>
+              <p className="text-gray-600">Manage your test USDC for investments</p>
+            </div>
+            <div className="text-right">
+              <p className="text-sm text-gray-500 mb-1">Your Balance</p>
+              <p className="text-2xl font-bold text-green-600">{parseFloat(usdcBalance).toLocaleString()} USDC</p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <button
+              onClick={() => handleMintUSDC(1000)}
+              disabled={isMintingUSDC}
+              className="bg-blue-600 text-white px-4 py-3 rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+              {isMintingUSDC ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <DollarSign className="w-4 h-4" />
+              )}
+              Mint 1,000 USDC
+            </button>
+
+            <button
+              onClick={() => handleMintUSDC(5000)}
+              disabled={isMintingUSDC}
+              className="bg-green-600 text-white px-4 py-3 rounded-lg hover:bg-green-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+              {isMintingUSDC ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <DollarSign className="w-4 h-4" />
+              )}
+              Mint 5,000 USDC
+            </button>
+
+            <button
+              onClick={() => handleMintUSDC(10000)}
+              disabled={isMintingUSDC}
+              className="bg-purple-600 text-white px-4 py-3 rounded-lg hover:bg-purple-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+              {isMintingUSDC ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <DollarSign className="w-4 h-4" />
+              )}
+              Mint 10,000 USDC
+            </button>
+          </div>
+
+          <div className="mt-4 p-4 bg-blue-50 rounded-lg">
+            <div className="flex items-start gap-3">
+              <Info className="w-5 h-5 text-blue-600 mt-0.5" />
+              <div className="text-sm text-blue-800">
+                <p className="font-medium mb-1">Test USDC for Hedera Testnet</p>
+                <p>This is test USDC for development purposes. Use it to invest in verified trade invoices and earn returns.</p>
+              </div>
+            </div>
+          </div>
+        </div>
 
         {/* Investment Opportunities */}
         <div className="bg-white rounded-2xl shadow-lg p-6 border border-gray-100">

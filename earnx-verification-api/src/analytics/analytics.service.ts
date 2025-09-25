@@ -1,9 +1,19 @@
 import { Injectable } from '@nestjs/common';
+import { MemoryStorageService } from '../verification/services/memory-storage.service';
 
 @Injectable()
 export class AnalyticsService {
-  getDashboardData() {
-    return { message: 'Dashboard data placeholder' };
+  constructor(private readonly memoryStorage: MemoryStorageService) {}
+
+  async getDashboardData() {
+    const protocolStats = await this.memoryStorage.getProtocolStats();
+    const investmentOpportunities = await this.memoryStorage.getInvestmentOpportunities();
+
+    return {
+      ...protocolStats,
+      investmentOpportunities: investmentOpportunities.slice(0, 5), // Top 5 opportunities
+      lastUpdated: new Date().toISOString()
+    };
   }
 
   getVerificationTrends(days: number) {

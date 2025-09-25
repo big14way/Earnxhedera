@@ -1,35 +1,354 @@
-// // src/components/NFTInvoiceGallery.tsx - Seamless Investment Experience
-// import React, { useState } from 'react';
-// import {
-//   FileText, Shield, TrendingUp, ExternalLink, Hash, Clock, DollarSign,
-//   Award, Users, MapPin, Calendar, Target, Zap, Eye, ShoppingCart,
-//   Download, Upload, CheckCircle, AlertCircle, XCircle, Loader2, X, 
-//   Calculator, ArrowRight, Wallet
-// } from 'lucide-react';
-// import { useNFTInvoiceSystem } from '../hooks/useNFTIvoiceSystem';
-// import { formatUnits } from 'viem';
-// import { NFTInvoiceData, NFTInvoiceStatus } from '../types';
+// src/components/NFTInvoiceGallery.tsx - EarnX Invoice NFT Gallery
+import React, { useState, useEffect } from 'react';
+import {
+  FileText, Shield, TrendingUp, ExternalLink, Hash, Clock, DollarSign,
+  Award, Users, MapPin, Calendar, Target, Zap, Eye, ShoppingCart,
+  Download, Upload, CheckCircle, AlertCircle, XCircle, Loader2, X,
+  Calculator, ArrowRight, Wallet, RefreshCw
+} from 'lucide-react';
+import { useEarnX } from '../hooks/useEarnX';
 
-// export function NFTInvoiceGallery() {
-//   const {
-//     invoiceNFTs,
-//     ownedNFTs,
-//     loading,
-//     txHash,
-//     totalSupply,
-//     submitInvoiceAndMintNFT,
-//     verifyInvoiceNFT,
-//     investInNFTInvoice,
-//     transferNFTInvoice,
-//     getNFTStats,
-//     CONTRACTS
-//   } = useNFTInvoiceSystem();
+interface InvoiceNFT {
+  // Legacy properties for compatibility
+  id: string;
+  status: number;
+  aprBasisPoints: number;
+  dueDate: Date;
+  supplier: string;
 
-//   const [selectedNFT, setSelectedNFT] = useState<number | null>(null);
-//   const [showMintForm, setShowMintForm] = useState(false);
-//   const [activeTab, setActiveTab] = useState<'all' | 'owned' | 'marketplace'>('all');
-//   const [processingTx, setProcessingTx] = useState<string | null>(null);
-  
+  // NFT Identity
+  tokenId: string;
+  serialNumber: number;
+  fullId: string;
+
+  // NFT Metadata
+  name: string;
+  description: string;
+  image: string;
+
+  // Invoice Data
+  invoiceId: string;
+  verificationId: string;
+  amount: number;
+  commodity: string;
+  supplierCountry: string;
+  buyerCountry: string;
+
+  // Blockchain Data
+  transactionId: string;
+  hashScanUrl: string;
+  hashScanNftUrl: string;
+
+  // Status
+  verified: boolean;
+  availableForInvestment: boolean;
+  createdAt: string;
+  riskScore: string;
+
+  // Additional NFT Properties
+  attributes: Array<{
+    trait_type: string;
+    value: string | number;
+  }>;
+  external_url: string;
+  earnx_data: {
+    invoiceId: string;
+    verificationId: string;
+    availableForInvestment: boolean;
+    protocol: string;
+  };
+}
+
+export function NFTInvoiceGallery() {
+  const {
+    isConnected,
+    address,
+    loading,
+    getAllInvoices,
+    getUserInvoices,
+    getNFTGallery,
+    verifyInvoice,
+    getTransactionUrl,
+    lastTxHash,
+    lastTxUrl
+  } = useEarnX();
+
+  const [nftGallery, setNftGallery] = useState<InvoiceNFT[]>([]);
+  const [userInvoices, setUserInvoices] = useState<InvoiceNFT[]>([]);
+  const [activeTab, setActiveTab] = useState<'all' | 'owned' | 'marketplace'>('all');
+  const [isLoading, setIsLoading] = useState(false);
+  const [selectedNFT, setSelectedNFT] = useState<string | null>(null);
+
+  // Load NFT gallery data
+  const loadInvoiceData = async () => {
+    if (!isConnected) return;
+
+    setIsLoading(true);
+    try {
+      console.log('🎨 Loading NFT gallery data from blockchain...');
+
+      // Load NFT gallery from blockchain
+      const nftData = await getNFTGallery();
+
+      // Transform the data to match InvoiceNFT interface
+      const transformedNFTs = nftData.map((nft: any) => ({
+        // Legacy properties for compatibility
+        id: nft.invoiceId || nft.id,
+        status: nft.verified ? 1 : 0,
+        aprBasisPoints: 1250, // Default APR of 12.5%
+        dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 days from now
+        supplier: `${nft.supplierCountry || 'Unknown'} Exporter`,
+
+        // NFT Identity
+        tokenId: nft.tokenId || `0.0.${Date.now()}`,
+        serialNumber: nft.serialNumber || 1,
+        fullId: nft.fullId || `${nft.tokenId || '0.0.123456'}/1`,
+
+        // NFT Metadata
+        name: nft.name || `EarnX Invoice #${nft.invoiceId}`,
+        description: nft.description || `Trade finance invoice NFT`,
+        image: nft.image || `https://earnx.protocol/nft/${nft.invoiceId}.png`,
+
+        // Invoice Data
+        invoiceId: nft.invoiceId,
+        verificationId: nft.verificationId || '',
+        amount: nft.amount || 10000,
+        commodity: nft.commodity || 'Unknown',
+        supplierCountry: nft.supplierCountry || 'NG',
+        buyerCountry: nft.buyerCountry || 'KE',
+
+        // Blockchain Data
+        transactionId: nft.transactionId || '',
+        hashScanUrl: nft.hashScanUrl || '',
+        hashScanNftUrl: nft.hashScanNftUrl || '',
+
+        // Status
+        verified: nft.verified || true,
+        availableForInvestment: nft.availableForInvestment !== false,
+        createdAt: nft.createdAt || new Date().toISOString(),
+        riskScore: nft.riskScore || 'A',
+
+        // Additional NFT Properties
+        attributes: nft.attributes || [],
+        external_url: nft.external_url || `https://earnx.protocol/invoice/${nft.invoiceId}`,
+        earnx_data: nft.earnx_data || {
+          invoiceId: nft.invoiceId,
+          verificationId: nft.verificationId || '',
+          availableForInvestment: nft.availableForInvestment !== false,
+          protocol: 'EarnX v1.0'
+        }
+      }));
+
+      setNftGallery(transformedNFTs);
+
+      // Load user's invoices if connected (fallback to contract data)
+      if (address) {
+        try {
+          const userInvoicesData = await getUserInvoices(address);
+
+          // Transform user invoices data to match InvoiceNFT interface
+          const transformedUserInvoices = userInvoicesData.map((invoice: any) => ({
+            // Legacy properties for compatibility
+            id: invoice.id?.toString() || invoice.invoiceId,
+            status: invoice.status || 0,
+            aprBasisPoints: invoice.aprBasisPoints || 1250,
+            dueDate: invoice.dueDate || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+            supplier: invoice.supplier || `${invoice.supplierCountry || 'Unknown'} Exporter`,
+
+            // NFT Identity
+            tokenId: invoice.tokenId || `0.0.${Date.now()}-${Math.random()}`,
+            serialNumber: invoice.serialNumber || 1,
+            fullId: invoice.fullId || `${invoice.tokenId || '0.0.123456'}/1`,
+
+            // NFT Metadata
+            name: invoice.name || `EarnX Invoice #${invoice.id || invoice.invoiceId}`,
+            description: invoice.description || `Trade finance invoice NFT`,
+            image: invoice.image || `https://earnx.protocol/nft/${invoice.id || invoice.invoiceId}.png`,
+
+            // Invoice Data
+            invoiceId: invoice.id?.toString() || invoice.invoiceId,
+            verificationId: invoice.verificationId || '',
+            amount: invoice.amount || 10000,
+            commodity: invoice.commodity || 'Unknown',
+            supplierCountry: invoice.supplierCountry || 'NG',
+            buyerCountry: invoice.buyerCountry || 'KE',
+
+            // Blockchain Data
+            transactionId: invoice.transactionId || '',
+            hashScanUrl: invoice.hashScanUrl || '',
+            hashScanNftUrl: invoice.hashScanNftUrl || '',
+
+            // Status
+            verified: invoice.verified || false,
+            availableForInvestment: invoice.availableForInvestment !== false,
+            createdAt: invoice.createdAt || new Date().toISOString(),
+            riskScore: invoice.riskScore || 'A',
+
+            // Additional NFT Properties
+            attributes: invoice.attributes || [],
+            external_url: invoice.external_url || `https://earnx.protocol/invoice/${invoice.id || invoice.invoiceId}`,
+            earnx_data: invoice.earnx_data || {
+              invoiceId: invoice.id?.toString() || invoice.invoiceId,
+              verificationId: invoice.verificationId || '',
+              availableForInvestment: invoice.availableForInvestment !== false,
+              protocol: 'EarnX v1.0'
+            }
+          }));
+
+          setUserInvoices(transformedUserInvoices);
+        } catch (error) {
+          console.warn('⚠️ Could not load user invoices from contract:', error);
+          // Filter NFT gallery for user's NFTs (if we had ownership data)
+          setUserInvoices([]);
+        }
+      }
+
+      console.log(`✅ Loaded ${nftData.length} NFTs from blockchain gallery`);
+    } catch (error) {
+      console.error('❌ Failed to load NFT gallery data:', error);
+
+      // Fallback to contract data
+      try {
+        const allInvoicesData = await getAllInvoices();
+
+        // Transform contract data to match InvoiceNFT interface
+        const transformedContractData = allInvoicesData.map((invoice: any) => ({
+          // Legacy properties for compatibility
+          id: invoice.id?.toString() || invoice.invoiceId,
+          status: invoice.status || 0,
+          aprBasisPoints: invoice.aprBasisPoints || 1250,
+          dueDate: invoice.dueDate || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+          supplier: invoice.supplier || `${invoice.supplierCountry || 'Unknown'} Exporter`,
+
+          // NFT Identity
+          tokenId: `0.0.${Date.now()}-${Math.random()}`,
+          serialNumber: 1,
+          fullId: `0.0.${Date.now()}/1`,
+
+          // NFT Metadata
+          name: `EarnX Invoice #${invoice.id || invoice.invoiceId}`,
+          description: `Trade finance invoice NFT representing ${invoice.commodity || 'Unknown'}`,
+          image: `https://earnx.protocol/nft/${invoice.id || invoice.invoiceId}.png`,
+
+          // Invoice Data
+          invoiceId: invoice.id?.toString() || invoice.invoiceId,
+          verificationId: invoice.verificationId || '',
+          amount: invoice.amount || 10000,
+          commodity: invoice.commodity || 'Unknown',
+          supplierCountry: invoice.supplierCountry || 'NG',
+          buyerCountry: invoice.buyerCountry || 'KE',
+
+          // Blockchain Data
+          transactionId: '',
+          hashScanUrl: '',
+          hashScanNftUrl: '',
+
+          // Status
+          verified: invoice.verified || false,
+          availableForInvestment: invoice.availableForInvestment !== false,
+          createdAt: invoice.createdAt || new Date().toISOString(),
+          riskScore: invoice.riskScore || 'A',
+
+          // Additional NFT Properties
+          attributes: [],
+          external_url: `https://earnx.protocol/invoice/${invoice.id || invoice.invoiceId}`,
+          earnx_data: {
+            invoiceId: invoice.id?.toString() || invoice.invoiceId,
+            verificationId: invoice.verificationId || '',
+            availableForInvestment: invoice.availableForInvestment !== false,
+            protocol: 'EarnX v1.0'
+          }
+        }));
+
+        setNftGallery(transformedContractData);
+        console.log('✅ Using contract fallback data');
+      } catch (fallbackError) {
+        console.error('❌ Fallback also failed:', fallbackError);
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // Handle invoice verification (Admin function)
+  const handleVerifyInvoice = async (invoiceId: number) => {
+    if (!isConnected || !address) {
+      alert('Please connect your wallet');
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Are you sure you want to verify Invoice #${invoiceId}?\n\n` +
+      `This will make it available for investment on the Invest page.`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      console.log(`🔍 Verifying Invoice #${invoiceId}...`);
+
+      // Use a dummy buyer address for testing - in production this would be the actual buyer
+      const dummyBuyerAddress = "0x90F79bf6EB2c4f870365E785982E1f101E93b906";
+
+      const result = await verifyInvoice(invoiceId, dummyBuyerAddress);
+
+      if (result.success) {
+        alert(`✅ Invoice #${invoiceId} verified successfully!\n\nIt will now appear on the Invest page.`);
+        // Reload data to show updated status
+        await loadInvoiceData();
+      } else {
+        alert(`❌ Verification failed: ${result.error}`);
+      }
+    } catch (error: any) {
+      console.error('Verification error:', error);
+      alert(`❌ Verification failed: ${error.message}`);
+    }
+  };
+
+  // Load data on mount and when connection changes
+  useEffect(() => {
+    loadInvoiceData();
+  }, [isConnected, address]);
+
+  // Filter invoices based on active tab
+  const getFilteredInvoices = () => {
+    switch (activeTab) {
+      case 'owned':
+        return userInvoices;
+      case 'marketplace':
+        return nftGallery.filter(nft => nft.verified && nft.availableForInvestment);
+      default:
+        return nftGallery;
+    }
+  };
+
+  // Get status display info
+  const getStatusInfo = (status: number, verified: boolean) => {
+    if (status === 0) return { label: 'Pending', color: 'bg-yellow-100 text-yellow-800', icon: Clock };
+    if (status === 1 && verified) return { label: 'Verified', color: 'bg-green-100 text-green-800', icon: CheckCircle };
+    if (status === 2) return { label: 'Funded', color: 'bg-blue-100 text-blue-800', icon: DollarSign };
+    if (status === 3) return { label: 'Completed', color: 'bg-purple-100 text-purple-800', icon: Award };
+    return { label: 'Unknown', color: 'bg-gray-100 text-gray-800', icon: AlertCircle };
+  };
+
+  // Calculate APR percentage
+  const getAPRPercentage = (aprBasisPoints: number) => {
+    return (aprBasisPoints / 100).toFixed(1); // Convert basis points to percentage
+  };
+
+  // Format date helper
+  const formatDate = (date: Date | string) => {
+    if (date instanceof Date) {
+      return date.toLocaleDateString();
+    }
+    if (typeof date === 'string') {
+      return new Date(date).toLocaleDateString();
+    }
+    return 'Unknown';
+  };
+
+
+
 //   // Investment Modal State
 //   const [investmentModal, setInvestmentModal] = useState<{
 //     isOpen: boolean;
@@ -315,717 +634,319 @@
 //     }
 //   };
 
-//   return (
-//     <div className="max-w-7xl mx-auto p-6 space-y-6">
-//       {/* Header with Real Blockchain Stats */}
-//       <div className="bg-gradient-to-r from-indigo-600 to-purple-700 text-white rounded-lg p-6">
-//         <h1 className="text-3xl font-bold mb-2">NFT Invoice Marketplace</h1>
-//         <p className="text-indigo-100">Tokenized African trade invoices on the blockchain</p>
-        
-//         {/* Real Blockchain Data */}
-//         <div className="mt-4 grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
-//           <div className="bg-white/20 rounded-lg p-3">
-//             <p className="text-indigo-200">Total NFTs</p>
-//             <p className="text-xl font-bold">{stats.totalNFTs}</p>
-//           </div>
-//           <div className="bg-white/20 rounded-lg p-3">
-//             <p className="text-indigo-200">You Own</p>
-//             <p className="text-xl font-bold">{stats.ownedCount}</p>
-//           </div>
-//           <div className="bg-white/20 rounded-lg p-3">
-//             <p className="text-indigo-200">Total Value</p>
-//             <p className="text-xl font-bold">${stats.totalValue.toLocaleString()}</p>
-//           </div>
-//           <div className="bg-white/20 rounded-lg p-3">
-//             <p className="text-indigo-200">Avg APR</p>
-//             <p className="text-xl font-bold">{stats.averageAPR.toFixed(1)}%</p>
-//           </div>
-//         </div>
+  return (
+    <div className="max-w-7xl mx-auto p-6 space-y-6">
+      {/* Header */}
+      <div className="bg-gradient-to-r from-blue-600 to-purple-700 text-white rounded-lg p-6">
+        <div className="flex items-center justify-between">
+          <div>
+            <h1 className="text-3xl font-bold mb-2">Invoice NFT Gallery</h1>
+            <p className="text-blue-100">Tokenized African trade invoices on Hedera</p>
+          </div>
+          <button
+            onClick={loadInvoiceData}
+            disabled={isLoading}
+            className="bg-white/20 hover:bg-white/30 px-4 py-2 rounded-lg flex items-center gap-2 transition-colors disabled:opacity-50"
+          >
+            <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        </div>
 
-//         {/* Live Blockchain Status */}
-//         <div className="mt-4 flex items-center gap-4 text-sm">
-//           <div className="flex items-center gap-2">
-//             <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse"></div>
-//             <span>Live on Base Sepolia</span>
-//           </div>
-//           <div className="flex items-center gap-2">
-//             <Zap className="w-4 h-4 text-orange-300" />
-//             <span>Chainlink Powered</span>
-//           </div>
-//           {totalSupply > 0 && (
-//             <div className="flex items-center gap-2">
-//               <FileText className="w-4 h-4 text-blue-300" />
-//               <span>{totalSupply} NFTs Minted</span>
-//             </div>
-//           )}
-//         </div>
-//       </div>
+        {/* Stats */}
+        <div className="mt-4 grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+          <div className="bg-white/20 rounded-lg p-3">
+            <p className="text-blue-200">Total NFTs</p>
+            <p className="text-xl font-bold">{nftGallery.length}</p>
+          </div>
+          <div className="bg-white/20 rounded-lg p-3">
+            <p className="text-blue-200">Your NFTs</p>
+            <p className="text-xl font-bold">{userInvoices.length}</p>
+          </div>
+          <div className="bg-white/20 rounded-lg p-3">
+            <p className="text-blue-200">Verified</p>
+            <p className="text-xl font-bold">{nftGallery.filter(nft => nft.verified).length}</p>
+          </div>
+          <div className="bg-white/20 rounded-lg p-3">
+            <p className="text-blue-200">Available</p>
+            <p className="text-xl font-bold">{nftGallery.filter(nft => nft.verified && nft.availableForInvestment).length}</p>
+          </div>
+        </div>
+      </div>
 
-//       {/* Processing Status */}
-//       {processingTx && (
-//         <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
-//           <div className="flex items-center gap-3">
-//             <Loader2 className="w-5 h-5 text-blue-600 animate-spin" />
-//             <div>
-//               <p className="font-medium text-blue-900">
-//                 {processingTx === 'minting' && 'Minting NFT Invoice...'}
-//                 {processingTx === 'verifying' && 'Verifying with Chainlink...'}
-//                 {processingTx === 'investing' && 'Processing Investment...'}
-//                 {processingTx === 'transferring' && 'Transferring NFT...'}
-//               </p>
-//               <p className="text-sm text-blue-700">Please confirm transaction in your wallet</p>
-//             </div>
-//           </div>
-//         </div>
-//       )}
+      {/* Purpose Explanation */}
+      <div className="bg-blue-50 border border-blue-200 rounded-xl p-6">
+        <h2 className="text-lg font-semibold text-blue-900 mb-3">🔄 How NFT Gallery Works in EarnX Protocol</h2>
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-sm text-blue-800 mb-4">
+          <div className="text-center">
+            <div className="bg-blue-100 rounded-full w-8 h-8 flex items-center justify-center mx-auto mb-2 font-bold">1</div>
+            <p><strong>Submit Invoice</strong><br/>Supplier submits trade invoice with documents</p>
+          </div>
+          <div className="text-center">
+            <div className="bg-blue-100 rounded-full w-8 h-8 flex items-center justify-center mx-auto mb-2 font-bold">2</div>
+            <p><strong>NFT Minted</strong><br/>Invoice tokenized as NFT on Hedera</p>
+          </div>
+          <div className="text-center">
+            <div className="bg-blue-100 rounded-full w-8 h-8 flex items-center justify-center mx-auto mb-2 font-bold">3</div>
+            <p><strong>Admin Verifies</strong><br/>Trade documents verified by admin</p>
+          </div>
+          <div className="text-center">
+            <div className="bg-blue-100 rounded-full w-8 h-8 flex items-center justify-center mx-auto mb-2 font-bold">4</div>
+            <p><strong>Available to Invest</strong><br/>Verified invoices appear on Invest page</p>
+          </div>
+        </div>
+        <p className="text-blue-700 text-center">
+          <strong>Current Status:</strong> Browse all invoices here → Verified invoices become investment opportunities
+        </p>
+      </div>
 
-//       {/* Navigation Tabs */}
-//       <div className="bg-white rounded-lg shadow-lg">
-//         <div className="border-b border-gray-200">
-//           <nav className="flex space-x-8 px-6" aria-label="Tabs">
-//             {[
-//               { id: 'all', name: 'All NFTs', count: invoiceNFTs.length },
-//               { id: 'owned', name: 'My NFTs', count: ownedNFTs.length },
-//               { id: 'marketplace', name: 'Marketplace', count: invoiceNFTs.filter((nft: NFTInvoiceData) => nft.status === NFTInvoiceStatus.VERIFIED).length }
-//             ].map((tab) => (
-//               <button
-//                 key={tab.id}
-//                 onClick={() => setActiveTab(tab.id as any)}
-//                 className={`${
-//                   activeTab === tab.id
-//                     ? 'border-indigo-500 text-indigo-600'
-//                     : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-//                 } whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm flex items-center gap-2`}
-//               >
-//                 {tab.name}
-//                 <span className={`${
-//                   activeTab === tab.id ? 'bg-indigo-100 text-indigo-600' : 'bg-gray-100 text-gray-900'
-//                 } ml-2 py-0.5 px-2.5 rounded-full text-xs font-medium`}>
-//                   {tab.count}
-//                 </span>
-//               </button>
-//             ))}
-//           </nav>
-//         </div>
+      {/* Connection Check */}
+      {!isConnected && (
+        <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
+          <div className="flex items-center gap-2 text-yellow-800">
+            <AlertCircle className="w-5 h-5" />
+            <p>Connect your wallet to view invoice NFTs</p>
+          </div>
+        </div>
+      )}
 
-//         {/* Action Bar with Real TX Links */}
-//         <div className="p-6 border-b border-gray-200 flex justify-between items-center">
-//           <div className="flex items-center gap-4">
-//             <h3 className="text-lg font-semibold">
-//               {activeTab === 'all' && 'All Invoice NFTs'}
-//               {activeTab === 'owned' && 'Your Invoice NFTs'}
-//               {activeTab === 'marketplace' && 'Investment Marketplace'}
-//             </h3>
-//             {txHash && (
-//               <a
-//                 href={`https://sepolia.etherscan.io/tx/${txHash}`}
-//                 target="_blank"
-//                 rel="noopener noreferrer"
-//                 className="text-blue-600 hover:text-blue-800 flex items-center gap-1 text-sm bg-blue-50 px-3 py-1 rounded-lg"
-//               >
-//                 <ExternalLink className="w-4 h-4" />
-//                 Latest TX: {txHash.slice(0, 6)}...{txHash.slice(-4)}
-//               </a>
-//             )}
-//           </div>
-//           <button
-//             onClick={() => setShowMintForm(!showMintForm)}
-//             disabled={loading || processingTx !== null}
-//             className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 transition-colors flex items-center gap-2 disabled:opacity-50"
-//           >
-//             {processingTx === 'minting' ? (
-//               <Loader2 className="w-4 h-4 animate-spin" />
-//             ) : (
-//               <Upload className="w-4 h-4" />
-//             )}
-//             Mint Invoice NFT
-//           </button>
-//         </div>
+      {/* Tabs */}
+      <div className="bg-white rounded-lg shadow-sm border">
+        <div className="border-b border-gray-200">
+          <nav className="flex space-x-8 px-6">
+            {[
+              { id: 'all', label: 'All NFTs', count: nftGallery.length },
+              { id: 'owned', label: 'My NFTs', count: userInvoices.length },
+              { id: 'marketplace', label: 'Available', count: nftGallery.filter(nft => nft.verified && nft.availableForInvestment).length }
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id as any)}
+                className={`py-4 px-1 border-b-2 font-medium text-sm ${
+                  activeTab === tab.id
+                    ? 'border-blue-500 text-blue-600'
+                    : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
+                }`}
+              >
+                {tab.label} ({tab.count})
+              </button>
+            ))}
+          </nav>
+        </div>
 
-//         {/* Mint Form with Blockchain Integration */}
-//         {showMintForm && (
-//           <div className="p-6 bg-gray-50 border-b border-gray-200">
-//             <h4 className="font-semibold mb-4">Create New Invoice NFT</h4>
-//             <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 mb-4">
-//               <p className="text-sm text-blue-800">
-//                 <Shield className="w-4 h-4 inline mr-2" />
-//                 This will create a real NFT on Base Sepolia blockchain
-//               </p>
-//             </div>
-            
-//             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-//               <div>
-//                 <label className="block text-sm font-medium text-gray-700 mb-2">Commodity *</label>
-//                 <input
-//                   type="text"
-//                   value={newInvoice.commodity}
-//                   onChange={(e) => setNewInvoice({...newInvoice, commodity: e.target.value})}
-//                   placeholder="Ethiopian Coffee Beans"
-//                   className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-//                 />
-//               </div>
-//               <div>
-//                 <label className="block text-sm font-medium text-gray-700 mb-2">Amount (USDC) *</label>
-//                 <input
-//                   type="number"
-//                   value={newInvoice.amount}
-//                   onChange={(e) => setNewInvoice({...newInvoice, amount: e.target.value})}
-//                   placeholder="25000"
-//                   className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-//                 />
-//               </div>
-//               <div>
-//                 <label className="block text-sm font-medium text-gray-700 mb-2">Exporter Name *</label>
-//                 <input
-//                   type="text"
-//                   value={newInvoice.exporterName}
-//                   onChange={(e) => setNewInvoice({...newInvoice, exporterName: e.target.value})}
-//                   placeholder="Highland Coffee Co."
-//                   className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-//                 />
-//               </div>
-//               <div>
-//                 <label className="block text-sm font-medium text-gray-700 mb-2">Buyer Name</label>
-//                 <input
-//                   type="text"
-//                   value={newInvoice.buyerName}
-//                   onChange={(e) => setNewInvoice({...newInvoice, buyerName: e.target.value})}
-//                   placeholder="European Coffee Roasters"
-//                   className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-//                 />
-//               </div>
-//               <div>
-//                 <label className="block text-sm font-medium text-gray-700 mb-2">Destination</label>
-//                 <input
-//                   type="text"
-//                   value={newInvoice.destination}
-//                   onChange={(e) => setNewInvoice({...newInvoice, destination: e.target.value})}
-//                   placeholder="Hamburg, Germany"
-//                   className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-//                 />
-//               </div>
-//               <div>
-//                 <label className="block text-sm font-medium text-gray-700 mb-2">Document Hash</label>
-//                 <input
-//                   type="text"
-//                   value={newInvoice.documentHash}
-//                   onChange={(e) => setNewInvoice({...newInvoice, documentHash: e.target.value})}
-//                   placeholder="0xa1b2c3d4e5f6..."
-//                   className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-indigo-500"
-//                 />
-//               </div>
-//             </div>
-            
-//             <div className="mt-4 flex gap-2">
-//               <button
-//                 onClick={handleMintNFT}
-//                 disabled={loading || processingTx !== null}
-//                 className="bg-green-600 text-white px-6 py-2 rounded-lg hover:bg-green-700 transition-colors disabled:opacity-50 flex items-center gap-2"
-//               >
-//                 {processingTx === 'minting' ? (
-//                   <Loader2 className="w-4 h-4 animate-spin" />
-//                 ) : (
-//                   <FileText className="w-4 h-4" />
-//                 )}
-//                 {processingTx === 'minting' ? 'Minting...' : 'Mint Invoice NFT'}
-//               </button>
-//               <button
-//                 onClick={() => setShowMintForm(false)}
-//                 disabled={processingTx !== null}
-//                 className="bg-gray-600 text-white px-4 py-2 rounded-lg hover:bg-gray-700 transition-colors disabled:opacity-50"
-//               >
-//                 Cancel
-//               </button>
-//             </div>
-//           </div>
-//         )}
-//       </div>
+        {/* Loading State */}
+        {isLoading && (
+          <div className="p-8 text-center">
+            <Loader2 className="w-8 h-8 animate-spin mx-auto mb-4 text-blue-600" />
+            <p className="text-gray-600">Loading invoice NFTs...</p>
+          </div>
+        )}
 
-//       {/* NFT Grid with Seamless Actions */}
-//       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-//         {filteredNFTs().map((nft: NFTInvoiceData) => (
-//           <div key={nft.tokenId} className="bg-white rounded-lg shadow-lg overflow-hidden border hover:shadow-xl transition-shadow">
-//             {/* NFT Header */}
-//             <div className="bg-gradient-to-r from-blue-500 to-purple-600 text-white p-4">
-//               <div className="flex items-center justify-between mb-2">
-//                 <span className="text-sm font-medium opacity-90">Token ID #{nft.tokenId}</span>
-//                 {getStatusIcon(nft.status)}
-//               </div>
-//               <h3 className="text-lg font-bold">{nft.commodity}</h3>
-//               <p className="text-blue-100 text-sm">{nft.exporterName}</p>
-//             </div>
+        {/* Empty State */}
+        {!isLoading && getFilteredInvoices().length === 0 && (
+          <div className="p-8 text-center">
+            <FileText className="w-12 h-12 mx-auto mb-4 text-gray-400" />
+            <h3 className="text-lg font-medium text-gray-900 mb-2">No invoices found</h3>
+            <p className="text-gray-600">
+              {activeTab === 'owned'
+                ? 'You haven\'t submitted any invoices yet.'
+                : activeTab === 'marketplace'
+                ? 'No verified invoices available for investment.'
+                : 'No invoices have been submitted to the protocol yet.'
+              }
+            </p>
+          </div>
+        )}
 
-//             {/* NFT Content */}
-//             <div className="p-4 space-y-4">
-//               {/* Status Badge */}
-//               <div className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-sm font-medium border ${getStatusColor(nft.status)}`}>
-//                 {getStatusIcon(nft.status)}
-//                 {getStatusText(nft.status)}
-//               </div>
+        {/* Invoice Grid */}
+        {!isLoading && getFilteredInvoices().length > 0 && (
+          <div className="p-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {getFilteredInvoices().map((invoice) => {
+                const statusInfo = getStatusInfo(invoice.status, invoice.verified);
+                const StatusIcon = statusInfo.icon;
 
-//               {/* Key Metrics from Blockchain */}
-//               <div className="grid grid-cols-2 gap-4">
-//                 <div>
-//                   <p className="text-gray-600 text-sm">Invoice Amount</p>
-//                   <p className="font-semibold text-lg">${Number(formatUnits(nft.amount, 6)).toLocaleString()}</p>
-//                 </div>
-//                 {nft.finalAPR > 0 && (
-//                   <div>
-//                     <p className="text-gray-600 text-sm">APR</p>
-//                     <p className="font-semibold text-lg text-green-600">{(nft.finalAPR / 100).toFixed(1)}%</p>
-//                   </div>
-//                 )}
-//               </div>
+                return (
+                  <div key={invoice.id} className="bg-white border border-gray-200 rounded-lg shadow-sm hover:shadow-md transition-shadow">
+                    {/* Header */}
+                    <div className="bg-gradient-to-r from-blue-500 to-purple-600 text-white p-4 rounded-t-lg">
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-sm font-medium opacity-90">NFT #{invoice.tokenId}</span>
+                        <div className={`px-2 py-1 rounded-full text-xs font-medium bg-white/20`}>
+                          <StatusIcon className="w-3 h-3 inline mr-1" />
+                          {statusInfo.label}
+                        </div>
+                      </div>
+                      <h3 className="text-lg font-bold">{invoice.commodity}</h3>
+                      <p className="text-sm opacity-90">{invoice.supplierCountry} → {invoice.buyerCountry}</p>
+                    </div>
 
-//               {/* Live Funding Progress */}
-//               {nft.status >= NFTInvoiceStatus.VERIFIED && (
-//                 <div>
-//                   <div className="flex justify-between text-sm text-gray-600 mb-2">
-//                     <span>Funding Progress</span>
-//                     <span>{nft.fundingProgress.toFixed(1)}%</span>
-//                   </div>
-//                   <div className="w-full bg-gray-200 rounded-full h-2">
-//                     <div 
-//                       className="bg-green-500 h-2 rounded-full transition-all duration-300"
-//                       style={{ width: `${Math.min(nft.fundingProgress, 100)}%` }}
-//                     />
-//                   </div>
-//                   <div className="flex justify-between text-xs text-gray-500 mt-1">
-//                     <span>{nft.investorCount} investors</span>
-//                     <span>${(Number(formatUnits(nft.amount, 6)) * 0.85).toLocaleString()} target</span>
-//                   </div>
-//                 </div>
-//               )}
+                    {/* Content */}
+                    <div className="p-4">
+                      <div className="space-y-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm text-gray-600">Amount</span>
+                          <span className="font-semibold">${invoice.amount.toLocaleString()} USDC</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm text-gray-600">APR</span>
+                          <span className="font-semibold text-green-600">{getAPRPercentage(invoice.aprBasisPoints)}%</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm text-gray-600">Due Date</span>
+                          <span className="text-sm">{formatDate(invoice.dueDate)}</span>
+                        </div>
+                        <div className="flex items-center justify-between">
+                          <span className="text-sm text-gray-600">Created</span>
+                          <span className="text-sm">{formatDate(invoice.createdAt)}</span>
+                        </div>
+                      </div>
 
-//               {/* Blockchain Verification Badges */}
-//               <div className="flex gap-2 flex-wrap">
-//                 {nft.chainlinkVerified && (
-//                   <span className="inline-flex items-center gap-1 px-2 py-1 bg-orange-100 text-orange-800 rounded-full text-xs">
-//                     <Zap className="w-3 h-3" />
-//                     Chainlink Verified
-//                   </span>
-//                 )}
-//                 {nft.committeeApproved && (
-//                   <span className="inline-flex items-center gap-1 px-2 py-1 bg-purple-100 text-purple-800 rounded-full text-xs">
-//                     <Shield className="w-3 h-3" />
-//                     Committee Approved
-//                   </span>
-//                 )}
-//                 <span className="inline-flex items-center gap-1 px-2 py-1 bg-blue-100 text-blue-800 rounded-full text-xs">
-//                   <FileText className="w-3 h-3" />
-//                   On-Chain
-//                 </span>
-//               </div>
-//             </div>
+                      {/* Actions */}
+                      <div className="mt-4 flex gap-2">
+                        <button
+                          onClick={() => setSelectedNFT(invoice.id)}
+                          className="flex-1 bg-blue-600 text-white px-3 py-2 rounded-lg hover:bg-blue-700 transition-colors text-sm flex items-center justify-center gap-2"
+                        >
+                          <Eye className="w-4 h-4" />
+                          View Details
+                        </button>
+                        {!invoice.verified && invoice.status === 0 && (
+                          <button
+                            onClick={() => handleVerifyInvoice(parseInt(invoice.id))}
+                            className="flex-1 bg-orange-600 text-white px-3 py-2 rounded-lg hover:bg-orange-700 transition-colors text-sm flex items-center justify-center gap-2"
+                          >
+                            <CheckCircle className="w-4 h-4" />
+                            Verify (Admin)
+                          </button>
+                        )}
+                        {invoice.verified && invoice.status === 1 && (
+                          <button className="flex-1 bg-green-600 text-white px-3 py-2 rounded-lg hover:bg-green-700 transition-colors text-sm flex items-center justify-center gap-2">
+                            <ShoppingCart className="w-4 h-4" />
+                            Invest
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
 
-//             {/* Seamless Blockchain Actions */}
-//             <div className="px-4 pb-4">
-//               <div className="flex gap-2 flex-wrap">
-//                 <button
-//                   onClick={() => setSelectedNFT(selectedNFT === nft.tokenId ? null : nft.tokenId)}
-//                   className="flex-1 bg-gray-100 text-gray-700 px-3 py-2 rounded-lg hover:bg-gray-200 transition-colors flex items-center justify-center gap-2 text-sm"
-//                 >
-//                   <Eye className="w-4 h-4" />
-//                   Details
-//                 </button>
-                
-//                 {/* Verify NFT (for pending NFTs) */}
-//                 {nft.status === NFTInvoiceStatus.PENDING && (
-//                   <button
-//                     onClick={() => handleVerifyNFT(nft.tokenId)}
-//                     disabled={processingTx !== null}
-//                     className="flex-1 bg-orange-600 text-white px-3 py-2 rounded-lg hover:bg-orange-700 transition-colors flex items-center justify-center gap-2 text-sm disabled:opacity-50"
-//                   >
-//                     {processingTx === 'verifying' ? (
-//                       <Loader2 className="w-4 h-4 animate-spin" />
-//                     ) : (
-//                       <Zap className="w-4 h-4" />
-//                     )}
-//                     Verify
-//                   </button>
-//                 )}
+      {/* NFT Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {getFilteredInvoices().map((nft: InvoiceNFT) => (
+          <div key={nft.id} className="bg-white rounded-lg shadow-lg overflow-hidden border hover:shadow-xl transition-shadow">
+            {/* NFT Header */}
+            <div className="bg-gradient-to-r from-blue-500 to-purple-600 text-white p-4">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-sm font-medium opacity-90">Invoice #{nft.id}</span>
+                <span className={`px-2 py-1 rounded-full text-xs ${
+                  nft.verified ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'
+                }`}>
+                  {nft.verified ? 'Verified' : 'Pending'}
+                </span>
+              </div>
+              <h3 className="text-lg font-bold">{nft.commodity}</h3>
+              <p className="text-blue-100 text-sm">{nft.supplier}</p>
+            </div>
 
-//                 {/* Seamless Investment Button */}
-//                 {nft.status === NFTInvoiceStatus.VERIFIED && nft.fundingProgress < 100 && (
-//                   <button
-//                     onClick={() => openInvestmentModal(nft)}
-//                     disabled={processingTx !== null}
-//                     className="flex-1 bg-green-600 text-white px-3 py-2 rounded-lg hover:bg-green-700 transition-colors flex items-center justify-center gap-2 text-sm disabled:opacity-50"
-//                   >
-//                     {processingTx === 'investing' ? (
-//                       <Loader2 className="w-4 h-4 animate-spin" />
-//                     ) : (
-//                       <ShoppingCart className="w-4 h-4" />
-//                     )}
-//                     Invest
-//                   </button>
-//                 )}
-                
-//                 {/* Seamless Transfer Button */}
-//                 {ownedNFTs.some((owned: NFTInvoiceData) => owned.tokenId === nft.tokenId) && (
-//                   <button
-//                     onClick={() => openTransferModal(nft.tokenId)}
-//                     disabled={processingTx !== null}
-//                     className="bg-blue-600 text-white px-3 py-2 rounded-lg hover:bg-blue-700 transition-colors flex items-center justify-center gap-2 text-sm disabled:opacity-50"
-//                   >
-//                     {processingTx === 'transferring' ? (
-//                       <Loader2 className="w-4 h-4 animate-spin" />
-//                     ) : (
-//                       <Upload className="w-4 h-4" />
-//                     )}
-//                     Transfer
-//                   </button>
-//                 )}
-//               </div>
-//             </div>
+            {/* NFT Content */}
+            <div className="p-4 space-y-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <p className="text-gray-600 text-sm">Invoice Amount</p>
+                  <p className="font-semibold text-lg">${nft.amount.toLocaleString()}</p>
+                </div>
+                <div>
+                  <p className="text-gray-600 text-sm">APR</p>
+                  <p className="font-semibold text-lg text-green-600">{(nft.aprBasisPoints / 100).toFixed(1)}%</p>
+                </div>
+              </div>
 
-//             {/* Expanded Details with Blockchain Links */}
-//             {selectedNFT === nft.tokenId && (
-//               <div className="border-t border-gray-200 p-4 bg-gray-50 space-y-4">
-//                 <h4 className="font-semibold text-gray-900">Blockchain Information</h4>
-                
-//                 {/* Real Contract Links */}
-//                 <div>
-//                   <p className="text-sm font-medium text-gray-700 mb-2">Smart Contract Verification</p>
-//                   <div className="space-y-2">
-//                     <a
-//                       href={`https://sepolia.etherscan.io/address/${CONTRACTS.INVOICE_NFT}`}
-//                       target="_blank"
-//                       rel="noopener noreferrer"
-//                       className="text-blue-600 hover:text-blue-800 text-xs flex items-center gap-1 bg-blue-50 px-2 py-1 rounded"
-//                     >
-//                       <ExternalLink className="w-3 h-3" />
-//                       NFT Contract: {CONTRACTS.INVOICE_NFT.slice(0, 8)}...{CONTRACTS.INVOICE_NFT.slice(-6)}
-//                     </a>
-//                     <a
-//                       href={`https://sepolia.etherscan.io/address/${CONTRACTS.PROTOCOL}`}
-//                       target="_blank"
-//                       rel="noopener noreferrer"
-//                       className="text-blue-600 hover:text-blue-800 text-xs flex items-center gap-1 bg-blue-50 px-2 py-1 rounded"
-//                     >
-//                       <ExternalLink className="w-3 h-3" />
-//                       Protocol Contract: {CONTRACTS.PROTOCOL.slice(0, 8)}...{CONTRACTS.PROTOCOL.slice(-6)}
-//                     </a>
-//                     <a
-//                       href={`https://sepolia.etherscan.io/address/${nft.owner}`}
-//                       target="_blank"
-//                       rel="noopener noreferrer"
-//                       className="text-blue-600 hover:text-blue-800 text-xs flex items-center gap-1 bg-green-50 px-2 py-1 rounded"
-//                     >
-//                       <ExternalLink className="w-3 h-3" />
-//                       Owner Address: {nft.owner.slice(0, 8)}...{nft.owner.slice(-6)}
-//                     </a>
-//                   </div>
-//                 </div>
+              <div className="flex gap-2 flex-wrap">
+                <span className="inline-flex items-center gap-1 px-2 py-1 bg-blue-100 text-blue-800 rounded-full text-xs">
+                  <FileText className="w-3 h-3" />
+                  On-Chain
+                </span>
+                {nft.verified && (
+                  <span className="inline-flex items-center gap-1 px-2 py-1 bg-green-100 text-green-800 rounded-full text-xs">
+                    <Shield className="w-3 h-3" />
+                    Verified
+                  </span>
+                )}
+              </div>
+            </div>
 
-//                 {/* Quick Investment Interface */}
-//                 {nft.status === NFTInvoiceStatus.VERIFIED && nft.fundingProgress < 100 && (
-//                   <div className="border-t border-gray-200 pt-4">
-//                     <h5 className="font-medium text-gray-900 mb-3 flex items-center gap-2">
-//                       <Calculator className="w-4 h-4 text-green-600" />
-//                       Quick Investment Calculator
-//                     </h5>
-//                     <div className="grid grid-cols-3 gap-2 mb-3">
-//                       {['500', '1000', '2500'].map((amount) => {
-//                         const calculations = calculateInvestmentReturns(amount, nft.finalAPR);
-//                         return (
-//                           <button
-//                             key={amount}
-//                             onClick={() => openInvestmentModal(nft)}
-//                             className="bg-green-50 hover:bg-green-100 border border-green-200 rounded-lg p-3 text-left transition-colors"
-//                           >
-//                             <p className="text-sm font-medium text-green-800">${amount}</p>
-//                             <p className="text-xs text-green-600">+${calculations.yield.toFixed(0)} yield</p>
-//                           </button>
-//                         );
-//                       })}
-//                     </div>
-//                     <button
-//                       onClick={() => openInvestmentModal(nft)}
-//                       className="w-full bg-green-600 text-white py-2 rounded-lg hover:bg-green-700 transition-colors flex items-center justify-center gap-2"
-//                     >
-//                       <Calculator className="w-4 h-4" />
-//                       Calculate Custom Investment
-//                     </button>
-//                   </div>
-//                 )}
-//               </div>
-//             )}
-//           </div>
-//         ))}
-//       </div>
+            {/* Actions */}
+            <div className="px-4 pb-4">
+              <div className="flex gap-2">
+                <button
+                  onClick={() => setSelectedNFT(selectedNFT === nft.id ? null : nft.id)}
+                  className="flex-1 bg-gray-100 text-gray-700 px-3 py-2 rounded-lg hover:bg-gray-200 transition-colors flex items-center justify-center gap-2 text-sm"
+                >
+                  <Eye className="w-4 h-4" />
+                  Details
+                </button>
+                {nft.verified && (
+                  <button
+                    className="flex-1 bg-green-600 text-white px-3 py-2 rounded-lg hover:bg-green-700 transition-colors flex items-center justify-center gap-2 text-sm"
+                  >
+                    <ShoppingCart className="w-4 h-4" />
+                    Invest
+                  </button>
+                )}
+              </div>
+            </div>
 
-//       {/* Empty State */}
-//       {filteredNFTs().length === 0 && (
-//         <div className="text-center py-12">
-//           <FileText className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-//           <h3 className="text-lg font-medium text-gray-900 mb-2">
-//             {activeTab === 'owned' ? 'No NFTs Owned' : 
-//              activeTab === 'marketplace' ? 'No Investments Available' : 
-//              'No NFTs Found'}
-//           </h3>
-//           <p className="text-gray-500 mb-4">
-//             {activeTab === 'owned' ? 'You haven\'t minted or received any invoice NFTs yet.' :
-//              activeTab === 'marketplace' ? 'No verified invoices are currently open for investment.' :
-//              'No invoice NFTs have been created yet.'}
-//           </p>
-//           {activeTab !== 'marketplace' && (
-//             <div className="space-y-2">
-//               <button
-//                 onClick={() => setShowMintForm(true)}
-//                 className="bg-indigo-600 text-white px-6 py-2 rounded-lg hover:bg-indigo-700 transition-colors"
-//               >
-//                 Create First Invoice NFT
-//               </button>
-//               <p className="text-xs text-gray-500">
-//                 Real NFT minting on Base Sepolia blockchain
-//               </p>
-//             </div>
-//           )}
-//         </div>
-//       )}
+            {/* Expanded Details */}
+            {selectedNFT === nft.id && (
+              <div className="border-t border-gray-200 p-4 bg-gray-50 space-y-4">
+                <h4 className="font-semibold text-gray-900">Invoice Details</h4>
+                <div className="grid grid-cols-2 gap-4 text-sm">
+                  <div>
+                    <span className="text-gray-600">Supplier Country:</span>
+                    <p className="font-medium">{nft.supplierCountry}</p>
+                  </div>
+                  <div>
+                    <span className="text-gray-600">Buyer Country:</span>
+                    <p className="font-medium">{nft.buyerCountry}</p>
+                  </div>
+                  <div>
+                    <span className="text-gray-600">Due Date:</span>
+                    <p className="font-medium">{formatDate(nft.dueDate)}</p>
+                  </div>
+                  <div>
+                    <span className="text-gray-600">Status:</span>
+                    <p className="font-medium">{nft.status === 0 ? 'Pending' : nft.status === 1 ? 'Verified' : 'Funded'}</p>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
 
-//       {/* Seamless Investment Modal */}
-//       {investmentModal.isOpen && investmentModal.nft && (
-//         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-//           <div className="bg-white rounded-xl max-w-md w-full max-h-[90vh] overflow-y-auto">
-//             <div className="p-6">
-//               {/* Modal Header */}
-//               <div className="flex items-center justify-between mb-6">
-//                 <h3 className="text-xl font-semibold text-gray-900">Invest in Invoice NFT</h3>
-//                 <button
-//                   onClick={() => setInvestmentModal({ isOpen: false, nft: null, amount: '', calculatedYield: 0, calculatedReturn: 0 })}
-//                   className="text-gray-400 hover:text-gray-600"
-//                 >
-//                   <X className="w-6 h-6" />
-//                 </button>
-//               </div>
-
-//               {/* NFT Info */}
-//               <div className="bg-gradient-to-r from-blue-500 to-purple-600 text-white rounded-lg p-4 mb-6">
-//                 <div className="flex items-center justify-between mb-2">
-//                   <span className="text-sm opacity-90">Token ID #{investmentModal.nft.tokenId}</span>
-//                   <span className="text-sm bg-white/20 px-2 py-1 rounded">
-//                     {(investmentModal.nft.finalAPR / 100).toFixed(1)}% APR
-//                   </span>
-//                 </div>
-//                 <h4 className="text-lg font-bold">{investmentModal.nft.commodity}</h4>
-//                 <p className="text-blue-100 text-sm">{investmentModal.nft.exporterName}</p>
-//               </div>
-
-//               {/* Investment Amount Input */}
-//               <div className="mb-6">
-//                 <label className="block text-sm font-medium text-gray-700 mb-2">
-//                   Investment Amount (USDC)
-//                 </label>
-//                 <div className="relative">
-//                   <input
-//                     type="number"
-//                     value={investmentModal.amount}
-//                     onChange={(e) => updateInvestmentAmount(e.target.value)}
-//                     placeholder="1000"
-//                     className="w-full p-4 pr-16 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 text-lg"
-//                   />
-//                   <div className="absolute right-4 top-1/2 transform -translate-y-1/2 text-gray-500">
-//                     USDC
-//                   </div>
-//                 </div>
-//               </div>
-
-//               {/* Quick Amount Buttons */}
-//               <div className="grid grid-cols-4 gap-2 mb-6">
-//                 {['500', '1000', '2500', '5000'].map((amount) => (
-//                   <button
-//                     key={amount}
-//                     onClick={() => updateInvestmentAmount(amount)}
-//                     className={`py-2 px-3 rounded-lg text-sm font-medium transition-colors ${
-//                       investmentModal.amount === amount
-//                         ? 'bg-green-600 text-white'
-//                         : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-//                     }`}
-//                   >
-//                     ${amount}
-//                   </button>
-//                 ))}
-//               </div>
-
-//               {/* Investment Calculations */}
-//               {parseFloat(investmentModal.amount) > 0 && (
-//                 <div className="bg-green-50 border border-green-200 rounded-lg p-4 mb-6">
-//                   <h5 className="font-medium text-green-900 mb-3 flex items-center gap-2">
-//                     <Calculator className="w-4 h-4" />
-//                     Investment Projection
-//                   </h5>
-//                   <div className="space-y-2 text-sm">
-//                     <div className="flex justify-between">
-//                       <span className="text-gray-600">Principal:</span>
-//                       <span className="font-medium">${parseFloat(investmentModal.amount).toLocaleString()}</span>
-//                     </div>
-//                     <div className="flex justify-between">
-//                       <span className="text-gray-600">Expected Yield (90 days):</span>
-//                       <span className="font-medium text-green-600">+${investmentModal.calculatedYield.toFixed(2)}</span>
-//                     </div>
-//                     <div className="flex justify-between border-t border-green-200 pt-2">
-//                       <span className="font-medium text-green-900">Total Return:</span>
-//                       <span className="font-bold text-green-900">${investmentModal.calculatedReturn.toFixed(2)}</span>
-//                     </div>
-//                     <div className="flex justify-between">
-//                       <span className="text-gray-600">ROI:</span>
-//                       <span className="font-medium text-green-600">
-//                         {((investmentModal.calculatedYield / parseFloat(investmentModal.amount)) * 100).toFixed(2)}%
-//                       </span>
-//                     </div>
-//                   </div>
-//                 </div>
-//               )}
-
-//               {/* Blockchain Warning */}
-//               <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 mb-6">
-//                 <div className="flex items-start gap-2">
-//                   <Wallet className="w-4 h-4 text-blue-600 mt-0.5" />
-//                   <div className="text-sm text-blue-800">
-//                     <p className="font-medium">Blockchain Transaction</p>
-//                     <p>This will create real USDC transactions on Base Sepolia. Please ensure you have sufficient USDC balance.</p>
-//                   </div>
-//                 </div>
-//               </div>
-
-//               {/* Action Buttons */}
-//               <div className="flex gap-3">
-//                 <button
-//                   onClick={() => setInvestmentModal({ isOpen: false, nft: null, amount: '', calculatedYield: 0, calculatedReturn: 0 })}
-//                   className="flex-1 bg-gray-100 text-gray-700 py-3 rounded-lg hover:bg-gray-200 transition-colors"
-//                 >
-//                   Cancel
-//                 </button>
-//                 <button
-//                   onClick={handleInvestment}
-//                   disabled={!investmentModal.amount || parseFloat(investmentModal.amount) <= 0 || processingTx !== null}
-//                   className="flex-1 bg-green-600 text-white py-3 rounded-lg hover:bg-green-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
-//                 >
-//                   {processingTx === 'investing' ? (
-//                     <Loader2 className="w-4 h-4 animate-spin" />
-//                   ) : (
-//                     <ArrowRight className="w-4 h-4" />
-//                   )}
-//                   {processingTx === 'investing' ? 'Processing...' : 'Confirm Investment'}
-//                 </button>
-//               </div>
-//             </div>
-//           </div>
-//         </div>
-//       )}
-
-//       {/* Seamless Transfer Modal */}
-//       {transferModal.isOpen && (
-//         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-//           <div className="bg-white rounded-xl max-w-md w-full">
-//             <div className="p-6">
-//               {/* Modal Header */}
-//               <div className="flex items-center justify-between mb-6">
-//                 <h3 className="text-xl font-semibold text-gray-900">Transfer NFT</h3>
-//                 <button
-//                   onClick={() => setTransferModal({ isOpen: false, tokenId: null, recipientAddress: '' })}
-//                   className="text-gray-400 hover:text-gray-600"
-//                 >
-//                   <X className="w-6 h-6" />
-//                 </button>
-//               </div>
-
-//               {/* Transfer Info */}
-//               <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-6">
-//                 <div className="flex items-center gap-2 mb-2">
-//                   <Upload className="w-4 h-4 text-blue-600" />
-//                   <span className="font-medium text-blue-900">Token ID #{transferModal.tokenId}</span>
-//                 </div>
-//                 <p className="text-sm text-blue-800">
-//                   This will transfer ownership of the NFT to another address on the blockchain.
-//                 </p>
-//               </div>
-
-//               {/* Recipient Address Input */}
-//               <div className="mb-6">
-//                 <label className="block text-sm font-medium text-gray-700 mb-2">
-//                   Recipient Address
-//                 </label>
-//                 <input
-//                   type="text"
-//                   value={transferModal.recipientAddress}
-//                   onChange={(e) => setTransferModal(prev => ({ ...prev, recipientAddress: e.target.value }))}
-//                   placeholder="0x742d35Cc6634C0532925a3b8D6Dc24B3aa231a99"
-//                   className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 font-mono text-sm"
-//                 />
-//               </div>
-
-//               {/* Blockchain Warning */}
-//               <div className="bg-orange-50 border border-orange-200 rounded-lg p-3 mb-6">
-//                 <div className="flex items-start gap-2">
-//                   <AlertCircle className="w-4 h-4 text-orange-600 mt-0.5" />
-//                   <div className="text-sm text-orange-800">
-//                     <p className="font-medium">Permanent Transfer</p>
-//                     <p>This action cannot be undone. Please verify the recipient address carefully.</p>
-//                   </div>
-//                 </div>
-//               </div>
-
-//               {/* Action Buttons */}
-//               <div className="flex gap-3">
-//                 <button
-//                   onClick={() => setTransferModal({ isOpen: false, tokenId: null, recipientAddress: '' })}
-//                   className="flex-1 bg-gray-100 text-gray-700 py-3 rounded-lg hover:bg-gray-200 transition-colors"
-//                 >
-//                   Cancel
-//                 </button>
-//                 <button
-//                   onClick={handleTransfer}
-//                   disabled={!transferModal.recipientAddress.trim() || processingTx !== null}
-//                   className="flex-1 bg-blue-600 text-white py-3 rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
-//                 >
-//                   {processingTx === 'transferring' ? (
-//                     <Loader2 className="w-4 h-4 animate-spin" />
-//                   ) : (
-//                     <Upload className="w-4 h-4" />
-//                   )}
-//                   {processingTx === 'transferring' ? 'Transferring...' : 'Transfer NFT'}
-//                 </button>
-//               </div>
-//             </div>
-//           </div>
-//         </div>
-//       )}
-
-//       {/* Real Blockchain Status Footer */}
-//       <div className="bg-white rounded-lg shadow-lg p-4 border-l-4 border-blue-500">
-//         <div className="flex items-center justify-between">
-//           <div className="flex items-center gap-4">
-//             <div className="flex items-center gap-2">
-//               <div className="w-3 h-3 bg-green-500 rounded-full animate-pulse"></div>
-//               <span className="text-sm font-medium">Connected to Base Sepolia</span>
-//             </div>
-//             <div className="flex items-center gap-2 text-sm text-gray-600">
-//               <Zap className="w-4 h-4 text-orange-500" />
-//               <span>Chainlink Oracles Active</span>
-//             </div>
-//             <div className="flex items-center gap-2 text-sm text-gray-600">
-//               <Shield className="w-4 h-4 text-purple-500" />
-//               <span>Smart Contracts Verified</span>
-//             </div>
-//           </div>
-          
-//           {/* Contract Links */}
-//           <div className="flex items-center gap-2">
-//             <a
-//               href={`https://sepolia.etherscan.io/address/${CONTRACTS.PROTOCOL}`}
-//               target="_blank"
-//               rel="noopener noreferrer"
-//               className="text-blue-600 hover:text-blue-800 text-sm flex items-center gap-1"
-//             >
-//               <ExternalLink className="w-4 h-4" />
-//               View Contracts
-//             </a>
-//           </div>
-//         </div>
-//       </div>
-//     </div>
-//   );
-// }
+      {/* Empty State */}
+      {getFilteredInvoices().length === 0 && (
+        <div className="text-center py-12">
+          <FileText className="w-16 h-16 text-gray-300 mx-auto mb-4" />
+          <h3 className="text-lg font-medium text-gray-900 mb-2">
+            {activeTab === 'owned' ? 'No NFTs Owned' :
+             activeTab === 'marketplace' ? 'No Investments Available' :
+             'No Invoice NFTs Found'}
+          </h3>
+          <p className="text-gray-500 mb-4">
+            {isLoading ? 'Loading invoices from blockchain...' :
+             activeTab === 'owned' ? 'You haven\'t created any invoice NFTs yet.' :
+             activeTab === 'marketplace' ? 'No verified invoices are currently available for investment.' :
+             'No invoice NFTs have been created yet.'}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+};

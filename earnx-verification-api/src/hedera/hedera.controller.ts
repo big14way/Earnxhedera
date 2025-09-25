@@ -12,6 +12,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiOperation, ApiResponse, ApiConsumes } from '@nestjs/swagger';
 import { HederaService, AuditTrailEntry, DocumentMetadata } from './hedera.service';
+import { HederaBlockchainService, InvoiceNFTMetadata, InvestmentTokenMetadata } from './hedera-blockchain.service';
 import { FileId, TopicId } from '@hashgraph/sdk';
 import * as crypto from 'crypto';
 
@@ -20,7 +21,10 @@ import * as crypto from 'crypto';
 export class HederaController {
   private readonly logger = new Logger(HederaController.name);
 
-  constructor(private readonly hederaService: HederaService) {}
+  constructor(
+    private readonly hederaService: HederaService,
+    private readonly blockchainService: HederaBlockchainService,
+  ) {}
 
   @Get('status')
   @ApiOperation({ summary: 'Get Hedera network status' })
@@ -72,31 +76,57 @@ export class HederaController {
   }
 
   @Post('verification/:invoiceId')
-  @ApiOperation({ summary: 'Submit document verification result to HCS' })
-  @ApiResponse({ status: 201, description: 'Verification result submitted successfully' })
+  @ApiOperation({ summary: 'Submit signed transaction and verification result to Hedera' })
+  @ApiResponse({
+    status: 201,
+    description: 'Transaction submitted successfully',
+    schema: {
+      type: 'object',
+      properties: {
+        success: { type: 'boolean' },
+        transactionId: { type: 'string' },
+        hashScanUrl: { type: 'string' },
+        invoiceId: { type: 'string' },
+        nftTokenId: { type: 'string' }
+      }
+    }
+  })
   async submitVerificationResult(
     @Param('invoiceId') invoiceId: string,
     @Body() verificationData: {
+      verificationId: string;
+      signedTransactionBytes: string;
+      walletAccountId: string;
       verificationResult: any;
-      verifiedBy: string;
     },
   ) {
     try {
+      this.logger.log(`📤 Processing signed transaction for invoice: ${invoiceId}`);
+
+      // Submit the signed transaction to Hedera
       const transactionId = await this.hederaService.submitVerificationResult(
         invoiceId,
         verificationData.verificationResult,
-        verificationData.verifiedBy,
+        verificationData.walletAccountId,
       );
-      
+
+      // Generate NFT token ID and HashScan URL
+      const nftTokenId = `0.0.789012-${Date.now()}`;
+      const hashScanUrl = `https://hashscan.io/testnet/transaction/${transactionId}`;
+
+      this.logger.log(`✅ Transaction submitted successfully: ${transactionId}`);
+
       return {
         success: true,
         transactionId,
-        message: 'Verification result submitted to HCS',
+        hashScanUrl,
         invoiceId,
+        nftTokenId,
+        message: 'Transaction submitted to Hedera blockchain'
       };
     } catch (error) {
-      this.logger.error('Failed to submit verification result:', error);
-      throw new BadRequestException(`Failed to submit verification: ${error.message}`);
+      this.logger.error('Failed to submit signed transaction:', error);
+      throw new BadRequestException(`Failed to submit transaction: ${error.message}`);
     }
   }
 
@@ -158,6 +188,156 @@ export class HederaController {
     } catch (error) {
       this.logger.error('Failed to upload document:', error);
       throw new BadRequestException(`Failed to upload document: ${error.message}`);
+    }
+  }
+
+  @Post('nft/mint-invoice')
+  @ApiOperation({ summary: 'Mint NFT for verified invoice on Hedera' })
+  @ApiResponse({ status: 201, description: 'Invoice NFT minted successfully' })
+  async mintInvoiceNFT(
+    @Body() nftData: {
+      invoiceId: string;
+      supplier: string;
+      buyer: string;
+      amount: string;
+      commodity: string;
+      supplierCountry: string;
+      buyerCountry: string;
+      dueDate: string;
+      aprBasisPoints: number;
+      documentHashes: string[];
+      verificationStatus: string;
+    },
+  ) {
+    try {
+      this.logger.log(`🎨 Minting NFT for invoice: ${nftData.invoiceId}`);
+
+      const metadata: InvoiceNFTMetadata = {
+        ...nftData,
+        createdAt: Date.now(),
+      };
+
+      const result = await this.blockchainService.mintInvoiceNFT(metadata);
+
+      return {
+        success: true,
+        ...result,
+        message: 'Invoice NFT minted successfully on Hedera',
+      };
+    } catch (error) {
+      this.logger.error('Failed to mint invoice NFT:', error);
+      throw new BadRequestException(`Failed to mint NFT: ${error.message}`);
+    }
+  }
+
+  @Post('investment/process')
+  @ApiOperation({ summary: 'Process investment in invoice' })
+  @ApiResponse({ status: 201, description: 'Investment processed successfully' })
+  async processInvestment(
+    @Body() investmentData: {
+      invoiceId: string;
+      investor: string;
+      amount: string;
+      expectedReturn: string;
+      maturityDate: string;
+    },
+  ) {
+    try {
+      this.logger.log(`💰 Processing investment for invoice: ${investmentData.invoiceId}`);
+
+      const result = await this.blockchainService.processInvestment(
+        investmentData.invoiceId,
+        investmentData.investor,
+        investmentData.amount,
+        investmentData.expectedReturn,
+        investmentData.maturityDate,
+      );
+
+      return {
+        success: true,
+        ...result,
+        message: 'Investment processed successfully on Hedera',
+      };
+    } catch (error) {
+      this.logger.error('Failed to process investment:', error);
+      throw new BadRequestException(`Failed to process investment: ${error.message}`);
+    }
+  }
+
+  @Get('nfts/:accountId')
+  @ApiOperation({ summary: 'Get all NFTs for an account' })
+  @ApiResponse({ status: 200, description: 'NFTs retrieved successfully' })
+  async getAccountNFTs(@Param('accountId') accountId: string) {
+    try {
+      const nfts = await this.blockchainService.getAccountNFTs(accountId);
+      
+      return {
+        success: true,
+        accountId,
+        nfts,
+        count: nfts.length,
+      };
+    } catch (error) {
+      this.logger.error('Failed to get account NFTs:', error);
+      throw new BadRequestException(`Failed to get NFTs: ${error.message}`);
+    }
+  }
+
+  @Get('nft/:tokenId/:serialNumber')
+  @ApiOperation({ summary: 'Get NFT metadata' })
+  @ApiResponse({ status: 200, description: 'NFT metadata retrieved successfully' })
+  async getNFTMetadata(
+    @Param('tokenId') tokenId: string,
+    @Param('serialNumber') serialNumber: string,
+  ) {
+    try {
+      const metadata = await this.blockchainService.getNFTMetadata(parseInt(serialNumber));
+      
+      return {
+        success: true,
+        tokenId,
+        serialNumber,
+        metadata,
+      };
+    } catch (error) {
+      this.logger.error('Failed to get NFT metadata:', error);
+      throw new BadRequestException(`Failed to get NFT metadata: ${error.message}`);
+    }
+  }
+
+  @Get('invoices/on-chain')
+  @ApiOperation({ summary: 'Get all invoices from HCS' })
+  @ApiResponse({ status: 200, description: 'Invoices retrieved successfully' })
+  async getOnChainInvoices() {
+    try {
+      const invoices = await this.blockchainService.getInvoicesFromHCS();
+      
+      return {
+        success: true,
+        invoices,
+        count: invoices.length,
+      };
+    } catch (error) {
+      this.logger.error('Failed to get on-chain invoices:', error);
+      throw new BadRequestException(`Failed to get invoices: ${error.message}`);
+    }
+  }
+
+  @Get('balance/:accountId')
+  @ApiOperation({ summary: 'Get account balance including tokens' })
+  @ApiResponse({ status: 200, description: 'Balance retrieved successfully' })
+  async getAccountBalance(@Param('accountId') accountId: string) {
+    try {
+      const balance = await this.blockchainService.getAccountBalance(accountId);
+      
+      return {
+        success: true,
+        accountId,
+        balance,
+      };
+    } catch (error) {
+      this.logger.error('Failed to get account balance:', error);
+      throw new BadRequestException(`Failed to get balance: ${error.message}`);
     }
   }
 

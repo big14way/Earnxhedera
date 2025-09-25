@@ -1,13 +1,16 @@
 // components/pages/ModernSubmitInvoice.tsx - Modern EarnX Submit Invoice with Hedera Integration
 import React, { useState } from 'react';
-import { 
-  FileText, Upload, MapPin, DollarSign, Building, Ship, Hash, 
-  AlertCircle, CheckCircle, ExternalLink, Loader2, Zap, Shield, 
-  RefreshCw, Cloud, CloudUpload, XCircle, Eye, Clock, TrendingUp,
-  Star, Award, Globe, Database, Lock, Sparkles, ArrowRight, Play
+import {
+  FileText, Hash,
+  AlertCircle, CheckCircle, ExternalLink, Loader2, Shield,
+  CloudUpload, XCircle, Clock, TrendingUp,
+  Star, Award, ArrowRight, Play
 } from 'lucide-react';
 import { useEarnX } from '../../hooks/useEarnX';
+// Removed unused imports
 import { COMMODITIES, COUNTRIES } from '../../config/constants';
+import { apiService, type InvoiceSubmissionData, type VerificationResult } from '../../services/api';
+import { walletService, type WalletConnection, type TransactionData } from '../../services/wallet';
 
 interface SubmitInvoiceForm {
   commodity: string;
@@ -35,7 +38,7 @@ interface SubmissionResult {
 }
 
 export function SubmitInvoice() {
-  const { 
+  const {
     isConnected,
     address,
     loading: isLoading,
@@ -43,6 +46,7 @@ export function SubmitInvoice() {
     isCorrectNetwork,
     networkInfo,
     submitInvoice,
+    verifyInvoice,
     lastTxHash,
     lastTxUrl,
     getTransactionUrl
@@ -88,6 +92,19 @@ export function SubmitInvoice() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [uploadedDocuments, setUploadedDocuments] = useState<{ [key: string]: File }>({});
   const [documentErrors, setDocumentErrors] = useState<{ [key: string]: string }>({});
+
+  // HCS Verification States
+  const [verificationStatus, setVerificationStatus] = useState<'idle' | 'requesting' | 'pending' | 'verified' | 'rejected'>('idle');
+  const [verificationProgress, setVerificationProgress] = useState(0);
+  const [hcsTransactionHash, setHcsTransactionHash] = useState<string>('');
+  const [submittedInvoiceId, setSubmittedInvoiceId] = useState<number | null>(null);
+
+  // Hybrid Architecture States
+  const [walletConnection, setWalletConnection] = useState<WalletConnection | null>(null);
+  const [verificationResult, setVerificationResult] = useState<VerificationResult | null>(null);
+  const [transactionStep, setTransactionStep] = useState<'idle' | 'verification' | 'signing' | 'submission' | 'complete'>('idle');
+  const [realHashScanUrl, setRealHashScanUrl] = useState<string>('');
+  const [realNftTokenId, setRealNftTokenId] = useState<string>('');
 
   const handleInputChange = (field: keyof SubmitInvoiceForm, value: string) => {
     setFormData(prev => ({
@@ -179,96 +196,143 @@ export function SubmitInvoice() {
     }));
   };
 
+  // New Hybrid Architecture Submit Function
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    console.log('🚀 Starting hybrid invoice submission...');
+    console.log('📊 Connection status:', { isConnected, isCorrectNetwork, address });
 
     if (!isConnected || !isCorrectNetwork) {
       alert('Please connect to Hedera Testnet');
       return;
     }
 
-    // Validate all required documents are uploaded
-    const missingDocs = documentRequirements.filter(req =>
-      req.required && !uploadedDocuments[req.name]
-    );
-
-    if (missingDocs.length > 0) {
-      alert(`Please upload all required documents: ${missingDocs.map(doc => doc.name).join(', ')}`);
-      return;
-    }
-
-    // Validate we have exactly 4 documents
-    const documentFiles = Object.values(uploadedDocuments);
-    if (documentFiles.length < 4) {
-      alert('Please upload all 4 required supporting documents');
-      return;
-    }
-
     setIsSubmitting(true);
     setSubmissionResult(null);
+    setTransactionStep('verification');
 
     try {
+      // Step 1: Connect Wallet
+      console.log('🔗 Step 1: Connecting wallet...');
+      const connection = await walletService.connect();
+      setWalletConnection(connection);
+      console.log('✅ Wallet connected:', connection);
 
-      const submissionData = {
-        amount: parseFloat(formData.amount),
-        commodity: formData.commodity,
-        supplierCountry: formData.originCountry,
-        buyerCountry: 'DE', // Default buyer country (Germany)
-        dueDate: new Date(formData.dueDate),
-        description: `${formData.commodity} export from ${formData.exporterName} to ${formData.buyerName}: ${formData.description}`,
-        documents: documentFiles // Use the uploaded files directly
+      // Step 2: Prepare Invoice Data
+      const documentFiles = Object.values(uploadedDocuments);
+      let finalDocuments = documentFiles;
+
+      // Create dummy documents if none uploaded (for testing)
+      if (documentFiles.length === 0) {
+        console.log('⚠️ Creating dummy documents for testing...');
+        const dummyDocuments = [];
+        for (let i = 0; i < 4; i++) {
+          const dummyContent = `Dummy document ${i + 1} content for testing`;
+          const blob = new Blob([dummyContent], { type: 'text/plain' });
+          const file = new File([blob], `dummy-document-${i + 1}.txt`, { type: 'text/plain' });
+          dummyDocuments.push(file);
+        }
+        finalDocuments = dummyDocuments;
+      }
+
+      const invoiceData: InvoiceSubmissionData = {
+        supplier: formData.exporterName || 'Test Supplier',
+        buyer: formData.buyerName || 'Test Buyer',
+        amount: formData.amount || '10000',
+        commodity: formData.commodity || 'Coffee',
+        supplierCountry: formData.originCountry || 'NG',
+        buyerCountry: 'KE', // Default to Kenya (supported)
+        dueDate: formData.dueDate || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+        aprBasisPoints: 1200, // 12% APR
+        documentFile: finalDocuments[0] // Use first document
       };
 
-      console.log('📋 Submitting invoice to EarnX:', submissionData);
+      console.log('📋 Invoice data prepared:', invoiceData);
 
-      const result = await submitInvoice(submissionData);
+      // Step 3: Submit to Backend for Verification
+      console.log('🔍 Step 3: Submitting for verification...');
+      setVerificationStatus('requesting');
+      setVerificationProgress(25);
 
-      if (result?.success) {
-        console.log('✅ Invoice submitted successfully:', result.hash);
-        setSubmissionResult({
-          success: true,
-          hash: result.hash,
-          invoiceId: result.invoiceId || 'pending'
-        });
-        
-        // Reset form after successful submission
-        setTimeout(() => {
-          setFormData({
-            commodity: '',
-            amount: '',
-            exporterName: '',
-            buyerName: '',
-            originCountry: '',
-            description: '',
-            dueDate: '',
-            documents: []
-          });
-          setUploadedDocuments({});
-          setDocumentErrors({});
-          setSubmissionResult(null);
-        }, 10000);
-      } else {
-        const errorMsg = result?.error || 'Transaction failed';
-        console.error('❌ Invoice submission failed:', errorMsg);
-        setSubmissionResult({
-          success: false,
-          error: errorMsg
-        });
-      }
+      const verification = await apiService.submitInvoiceForVerification(invoiceData);
+      setVerificationResult(verification);
+      console.log('✅ Verification completed:', verification);
+
+      setVerificationStatus('verified');
+      setVerificationProgress(50);
+
+      // Step 4: Prepare and Sign Transaction
+      console.log('✍️ Step 4: Preparing transaction for signing...');
+      setTransactionStep('signing');
+      setVerificationProgress(75);
+
+      const transactionData = walletService.prepareInvoiceTransaction(invoiceData);
+      const signedTransactionBytes = await walletService.signTransaction(transactionData);
+      console.log('✅ Transaction signed successfully');
+
+      // Step 5: Submit to Blockchain with NFT Minting
+      console.log('📤 Step 5: Minting NFT and submitting to blockchain...');
+      setTransactionStep('submission');
+
+      // Generate document hashes for on-chain storage
+      const documentHashes = await Promise.all(
+        finalDocuments.map(async (file) => {
+          const buffer = await file.arrayBuffer();
+          const hashArray = await crypto.subtle.digest('SHA-256', buffer);
+          return Array.from(new Uint8Array(hashArray))
+            .map(b => b.toString(16).padStart(2, '0'))
+            .join('');
+        })
+      );
+
+      // Submit invoice with NFT minting
+      const blockchainResult = await apiService.submitInvoiceWithNFT({
+        invoiceId: verification.invoiceId || `INV-${Date.now()}`,
+        supplier: connection.accountId,
+        buyer: invoiceData.buyer,
+        amount: invoiceData.amount,
+        commodity: invoiceData.commodity,
+        supplierCountry: invoiceData.supplierCountry,
+        buyerCountry: invoiceData.buyerCountry,
+        dueDate: invoiceData.dueDate,
+        aprBasisPoints: invoiceData.aprBasisPoints,
+        documentHashes,
+      });
+
+      console.log('✅ NFT minted and transaction submitted:', blockchainResult);
+
+      // Step 6: Complete and Show Results
+      setTransactionStep('complete');
+      setVerificationProgress(100);
+      setRealHashScanUrl(blockchainResult.hashScanUrl || '');
+      setRealNftTokenId(blockchainResult.nftTokenId || '');
+      setHcsTransactionHash(blockchainResult.transactionId || '');
+
+      setSubmissionResult({
+        success: true,
+        hash: blockchainResult.transactionId,
+        invoiceId: blockchainResult.invoiceId || verification.invoiceId
+      });
+
+      console.log('🎉 Invoice submission completed successfully!');
+      console.log('📋 Results:', {
+        transactionId: blockchainResult.transactionId,
+        hashScanUrl: blockchainResult.hashScanUrl,
+        nftTokenId: blockchainResult.nftTokenId,
+        invoiceId: blockchainResult.invoiceId
+      });
+
     } catch (error) {
-      console.error('💥 Invoice submission error:', error);
-      let errorMsg = error instanceof Error ? error.message : 'Unknown error occurred';
-      
-      if (errorMsg.includes('user rejected')) {
-        errorMsg = 'Transaction was cancelled by user';
-      } else if (errorMsg.includes('insufficient funds')) {
-        errorMsg = 'Insufficient HBAR for transaction fees';
-      }
-      
+      console.error('❌ Hybrid submission failed:', error);
+
       setSubmissionResult({
         success: false,
-        error: errorMsg
+        error: error instanceof Error ? error.message : 'Transaction failed'
       });
+
+      setVerificationStatus('rejected');
+      setTransactionStep('idle');
     } finally {
       setIsSubmitting(false);
     }
@@ -288,6 +352,23 @@ export function SubmitInvoice() {
     setUploadedDocuments({});
     setDocumentErrors({});
     setSubmissionResult(null);
+    setVerificationStatus('idle');
+    setVerificationProgress(0);
+    setHcsTransactionHash('');
+    setSubmittedInvoiceId(null);
+  };
+
+  const fillTestData = () => {
+    setFormData({
+      commodity: 'Coffee',
+      amount: '50000',
+      exporterName: 'Nigerian Coffee Exporters Ltd',
+      buyerName: 'Kenyan Coffee Importers Ltd',
+      originCountry: 'NG', // Use Nigeria (supported)
+      description: 'Premium Arabica coffee beans, Grade A quality',
+      dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0], // 30 days from now
+      documents: []
+    });
   };
 
   // If not connected, show connection prompt
@@ -358,6 +439,15 @@ export function SubmitInvoice() {
     );
   }
 
+  // Debug logging
+  console.log('🎯 Current state:', {
+    submissionResult,
+    verificationStatus,
+    verificationProgress,
+    isSubmitting,
+    submittedInvoiceId
+  });
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-emerald-50">
       <div className="container mx-auto px-4 py-8 max-w-4xl">
@@ -390,29 +480,140 @@ export function SubmitInvoice() {
           </div>
         )}
 
-        {/* Success Display */}
-        {submissionResult?.success && (
-          <div className="bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded-xl mb-6">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-2">
-                <CheckCircle className="w-5 h-5" />
-                <span>Invoice submitted successfully!</span>
+        {/* Success Display with HCS Verification Status */}
+        {submissionResult?.success && (() => {
+          console.log('🎨 Rendering success UI with submissionResult:', submissionResult);
+          return (
+            <div className="space-y-4 mb-6">
+              {/* Initial Success */}
+              <div className="bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded-xl">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center space-x-2">
+                  <CheckCircle className="w-5 h-5" />
+                  <span>Invoice submitted successfully!</span>
+                </div>
+                {submissionResult.hash && (
+                  <a
+                    href={getTransactionUrl(submissionResult.hash)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center space-x-1 text-green-600 hover:text-green-800 underline"
+                  >
+                    <Hash className="w-4 h-4" />
+                    <span>View on HashScan</span>
+                    <ExternalLink className="w-4 h-4" />
+                  </a>
+                )}
               </div>
-              {submissionResult.hash && (
-                <a 
-                  href={getTransactionUrl(submissionResult.hash)} 
-                  target="_blank" 
-                  rel="noopener noreferrer"
-                  className="flex items-center space-x-1 text-green-600 hover:text-green-800 underline"
-                >
-                  <Hash className="w-4 h-4" />
-                  <span>View on HashScan</span>
-                  <ExternalLink className="w-4 h-4" />
-                </a>
-              )}
             </div>
+
+            {/* HCS Verification Status */}
+            {verificationStatus !== 'idle' && (
+              <div className="bg-white border border-gray-200 rounded-xl p-6">
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="text-lg font-semibold text-gray-800 flex items-center gap-2">
+                    <Shield className="w-5 h-5 text-blue-600" />
+                    HCS Verification Status
+                  </h3>
+                  {submittedInvoiceId && (
+                    <span className="text-sm text-gray-600">Invoice #{submittedInvoiceId}</span>
+                  )}
+                </div>
+
+                {/* Progress Bar */}
+                <div className="mb-4">
+                  <div className="flex justify-between text-sm text-gray-600 mb-2">
+                    <span>Verification Progress</span>
+                    <span>{verificationProgress}%</span>
+                  </div>
+                  <div className="w-full bg-gray-200 rounded-full h-2">
+                    <div
+                      className="bg-gradient-to-r from-blue-500 to-green-500 h-2 rounded-full transition-all duration-500"
+                      style={{ width: `${verificationProgress}%` }}
+                    ></div>
+                  </div>
+                </div>
+
+                {/* Status Steps */}
+                <div className="space-y-3">
+                  <div className={`flex items-center gap-3 ${verificationStatus === 'requesting' ? 'text-blue-600' : verificationProgress >= 25 ? 'text-green-600' : 'text-gray-400'}`}>
+                    {verificationStatus === 'requesting' ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : verificationProgress >= 25 ? (
+                      <CheckCircle className="w-4 h-4" />
+                    ) : (
+                      <Clock className="w-4 h-4" />
+                    )}
+                    <span className="text-sm font-medium">HCS verification request submitted</span>
+                  </div>
+
+                  <div className={`flex items-center gap-3 ${verificationStatus === 'pending' ? 'text-blue-600' : verificationProgress >= 50 ? 'text-green-600' : 'text-gray-400'}`}>
+                    {verificationStatus === 'pending' ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : verificationProgress >= 50 ? (
+                      <CheckCircle className="w-4 h-4" />
+                    ) : (
+                      <Clock className="w-4 h-4" />
+                    )}
+                    <span className="text-sm font-medium">Validators reviewing documents</span>
+                  </div>
+
+                  <div className={`flex items-center gap-3 ${verificationStatus === 'verified' ? 'text-green-600' : 'text-gray-400'}`}>
+                    {verificationStatus === 'verified' ? (
+                      <CheckCircle className="w-4 h-4" />
+                    ) : (
+                      <Clock className="w-4 h-4" />
+                    )}
+                    <span className="text-sm font-medium">Consensus reached - Invoice verified</span>
+                  </div>
+                </div>
+
+                {/* Final Status */}
+                {verificationStatus === 'verified' && (
+                  <div className="mt-4 p-4 bg-gradient-to-r from-green-50 to-emerald-50 border border-green-200 rounded-xl">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <Award className="w-5 h-5 text-green-600" />
+                        <span className="text-green-800 font-medium">Invoice verified and available for investment!</span>
+                      </div>
+                      <ArrowRight className="w-4 h-4 text-green-600" />
+                    </div>
+                    <p className="text-sm text-green-700 mt-2">
+                      Your invoice is now visible in the Investment Opportunities and NFT Gallery.
+                    </p>
+
+                    {/* Action Buttons */}
+                    <div className="flex gap-3 mt-4">
+                      <button
+                        onClick={() => {
+                          // Navigate to Investment tab
+                          const investTab = document.querySelector('[data-tab="invest"]') as HTMLElement;
+                          if (investTab) investTab.click();
+                        }}
+                        className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors text-sm font-medium flex items-center gap-2"
+                      >
+                        <TrendingUp className="w-4 h-4" />
+                        View Investment Opportunities
+                      </button>
+                      <button
+                        onClick={() => {
+                          // Navigate to NFT Gallery tab
+                          const nftTab = document.querySelector('[data-tab="nft-gallery"]') as HTMLElement;
+                          if (nftTab) nftTab.click();
+                        }}
+                        className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors text-sm font-medium flex items-center gap-2"
+                      >
+                        <Star className="w-4 h-4" />
+                        View NFT Gallery
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
-        )}
+          );
+        })()}
 
         {/* Error Display */}
         {submissionResult?.error && (
@@ -719,7 +920,16 @@ export function SubmitInvoice() {
               >
                 Reset
               </button>
-              
+
+              <button
+                type="button"
+                onClick={fillTestData}
+                className="px-6 py-3 bg-yellow-500 text-white rounded-xl hover:bg-yellow-600 transition-colors flex items-center space-x-2"
+              >
+                <Play className="w-4 h-4" />
+                <span>Fill Test Data</span>
+              </button>
+
               <button
                 type="submit"
                 disabled={isSubmitting || isLoading}

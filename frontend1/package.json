@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "dependencies": {
+    "@hashgraph/sdk": "^2.73.2",
     "@rainbow-me/rainbowkit": "^2.2.6",
     "@tanstack/react-query": "^5.59.16",
     "@testing-library/dom": "^10.4.0",
@@ -18,6 +19,7 @@
     "@web3modal/ethereum": "2.7.1",
     "@web3modal/ethers5": "3.4.0",
     "ethers": "^5.7.2",
+    "hashconnect": "^3.0.13",
     "lucide-react": "^0.513.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
@@ -56,12 +58,19 @@
     "@tailwindcss/forms": "^0.5.10",
     "@types/babel__core": "^7.20.5",
     "@types/babel__generator": "^7.27.0",
+    "ajv": "6.12.6",
+    "ajv-keywords": "3.5.2",
     "autoprefixer": "^10.4.21",
+    "buffer": "^6.0.3",
+    "crypto-browserify": "^3.12.1",
+    "os-browserify": "^0.3.0",
+    "path-browserify": "^1.0.1",
     "postcss": "^8.4.31",
+    "process": "^0.11.10",
+    "stream-browserify": "^3.0.0",
     "tailwindcss": "^3.4.1",
     "ts-node": "^10.9.2",
     "typescript": "^5.8.3",
-    "ajv": "6.12.6",
-    "ajv-keywords": "3.5.2"
+    "util": "^0.12.5"
   }
 }

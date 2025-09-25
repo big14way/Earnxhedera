@@ -72,6 +72,7 @@ export interface TransactionResult {
   error?: string;
   invoiceId?: string;
   responseLength?: number;
+  message?: string;
   requestId?: string;
 }
 

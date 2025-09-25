@@ -10,33 +10,39 @@ export const COMMODITIES = [
 ];
 
 export const COUNTRIES = [
-  { value: 'NG', label: 'Nigeria', supported: true },
-  { value: 'KE', label: 'Kenya', supported: true },
-  { value: 'GH', label: 'Ghana', supported: true },
-  { value: 'ET', label: 'Ethiopia', supported: true },
-  { value: 'ZA', label: 'South Africa', supported: true },
+  { value: 'NG', label: 'Nigeria', supported: true }, // ✅ Contract verified
+  { value: 'KE', label: 'Kenya', supported: true },   // ✅ Contract verified
+  { value: 'GH', label: 'Ghana', supported: true },   // ✅ Contract verified
+  { value: 'ET', label: 'Ethiopia', supported: false }, // ❌ Contract rejected
+  { value: 'ZA', label: 'South Africa', supported: false }, // ❌ Contract rejected
   { value: 'TZ', label: 'Tanzania', supported: false },
   { value: 'UG', label: 'Uganda', supported: false },
   { value: 'RW', label: 'Rwanda', supported: false },
   { value: 'SN', label: 'Senegal', supported: false },
 ];
 
-// Hedera Testnet Contract Addresses (LIVE PYTH DEPLOYMENT)
+// Hedera Testnet Contract Addresses (HCS VERIFICATION SYSTEM - LIVE)
 export const CONTRACT_ADDRESSES = {
-  // Core Protocol (Updated with Pyth Integration)
-  EARNX_PROTOCOL: "0xa984D5cFa42D3264EC11A0F43B6140b0496338AC",
+  // Core Protocol (HCS-Integrated with Automated Verification)
+  EARNX_PROTOCOL: "0x989a165519f1654490F089dB2d06D2921967c68a",
 
-  // Verification Systems (Hedera Native)
+  // HCS Verification System (NEW - Automated Consensus Verification)
+  HCS_VERIFICATION: "0xcc4Df62Be7675059997eAC6aA56900674708f9a5",
+
+  // Legacy Verification Systems (Hedera Native)
   HEDERA_VERIFICATION: "0x81b5F85ea76c109243C110acF376670C5a408fF4",
 
   // Price Management (Pyth Network - LIVE)
   PYTH_PRICE_MANAGER: "0x058aF11c3593ee587DB6a95b50424811d257ef30",
   PRICE_MANAGER: "0x058aF11c3593ee587DB6a95b50424811d257ef30", // Alias for compatibility
 
-  // Mock Services (for testing)
-  MOCK_HTS: "0x7558DE0cf5d7ae75cD76Ed204cb8372Dc73552bF",
-  MOCK_HCS: "0x1310215C9c294C88603565928f0c0e319e11f889",
-  MOCK_HFS: "0x22c7f042541A3EFc8aB376E10b223Fe4C4055C78",
+  // Hedera Native Services (Mock for Testing)
+  MOCK_HTS: "0x167", // Native HTS address
+  MOCK_HCS: "0x4ef80A772950708269c4f9a991143E97fD28bB34",
+  MOCK_HFS: "0x71f1F3719E90F56969334553aC38eF043E6161F3",
+
+  // Test Tokens
+  MOCK_USDC: "0xb3Dd2e6E5DcBFF6F2dAa568375b8467cAD363f01",
 };
 
 // Pyth Network Configuration
