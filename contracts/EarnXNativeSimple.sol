@@ -296,18 +296,18 @@ contract EarnXNativeSimple is ReentrancyGuard, Ownable, Pausable {
         
         invoiceCounter++;
         invoiceId = invoiceCounter;
-        
-        // Store documents on HFS (mock for testing)
-        bytes32 documentFileId = keccak256(abi.encodePacked("DOCUMENT", invoiceId, block.timestamp));
-        
-        // Mint HTS NFT for invoice (mock for testing)
-        int64 tokenId = int64(uint64(invoiceId));
-        
+
         // Process documents into hashes for HCS verification
         bytes32[] memory documentHashes = new bytes32[](documents.length);
         for (uint256 i = 0; i < documents.length; i++) {
             documentHashes[i] = keccak256(documents[i]);
         }
+
+        // Store documents on HFS
+        bytes32 documentFileId = _storeDocumentsOnHFS(invoiceId, documents);
+
+        // Mint real HTS NFT for invoice
+        int64 tokenId = _mintInvoiceNFT(invoiceId, msg.sender, amount, commodity, supplierCountry);
 
         // Create invoice record
         invoices[invoiceId] = Invoice({
@@ -446,14 +446,13 @@ contract EarnXNativeSimple is ReentrancyGuard, Ownable, Pausable {
         if (totalInvested >= invoice.amount) {
             invoice.status = InvoiceStatus.FUNDED;
         }
-        
-        // Create audit trail (mock for testing)
-        bytes32 auditId = keccak256(abi.encodePacked("INVESTMENT_AUDIT", invoiceId, msg.sender, block.timestamp));
-        processedAudits[auditId] = true;
-        
+
+        // Create audit trail on HCS
+        bytes32 auditId = _createInvestmentAuditTrail(invoiceId, msg.sender, amount, expectedReturn);
+
         emit InvestmentMade(invoiceId, msg.sender, amount, expectedReturn, auditId);
         emit AuditTrailCreated(auditId, investmentTopic, "INVESTMENT_MADE", msg.sender);
-        
+
         return true;
     }
     
@@ -532,7 +531,161 @@ contract EarnXNativeSimple is ReentrancyGuard, Ownable, Pausable {
         }
         return total;
     }
-    
+
+    /**
+     * @notice Store invoice documents on Hedera File Service
+     * @param invoiceId The invoice ID
+     * @param documents Array of document contents
+     * @return fileId The HFS file ID
+     */
+    function _storeDocumentsOnHFS(
+        uint256 invoiceId,
+        bytes[] memory documents
+    ) private returns (bytes32 fileId) {
+        require(address(hfs) != address(0), "HFS not initialized");
+
+        // Combine all documents into single file
+        bytes memory combinedDocs;
+        for (uint256 i = 0; i < documents.length; i++) {
+            combinedDocs = abi.encodePacked(combinedDocs, documents[i]);
+        }
+
+        // Create file on HFS
+        address[] memory keys = new address[](1);
+        keys[0] = address(this);
+
+        fileId = hfs.createFileWithMetadata(
+            combinedDocs,
+            string(abi.encodePacked("Invoice #", _uint2str(invoiceId), " Documents")),
+            string(abi.encodePacked("invoice-", _uint2str(invoiceId), ".pdf")),
+            "application/pdf",
+            keys
+        );
+
+        return fileId;
+    }
+
+    /**
+     * @notice Mint HTS NFT for invoice
+     * @param invoiceId The invoice ID
+     * @param supplier The supplier address
+     * @param amount Invoice amount
+     * @param commodity Commodity type
+     * @param country Country code
+     * @return serialNumber The minted NFT serial number
+     */
+    function _mintInvoiceNFT(
+        uint256 invoiceId,
+        address supplier,
+        uint256 amount,
+        string memory commodity,
+        string memory country
+    ) private returns (int64 serialNumber) {
+        require(invoiceToken != address(0), "Invoice token not initialized");
+
+        // Create NFT metadata
+        bytes memory metadata = abi.encodePacked(
+            '{"invoiceId":', _uint2str(invoiceId),
+            ',"supplier":"', _addressToString(supplier),
+            '","amount":', _uint2str(amount),
+            ',"commodity":"', commodity,
+            '","country":"', country,
+            '","timestamp":', _uint2str(block.timestamp),
+            '}'
+        );
+
+        bytes[] memory metadataArray = new bytes[](1);
+        metadataArray[0] = metadata;
+
+        // Mint NFT using HTS
+        (int64 responseCode, , int64[] memory serialNumbers) = HTS.mintToken(
+            invoiceToken,
+            0, // amount (for NFT this is 0)
+            metadataArray
+        );
+
+        require(responseCode == 22, "NFT minting failed");
+        require(serialNumbers.length > 0, "No serial number returned");
+
+        return serialNumbers[0];
+    }
+
+    /**
+     * @notice Convert uint to string
+     * @param value The number to convert
+     * @return String representation
+     */
+    function _uint2str(uint256 value) private pure returns (string memory) {
+        if (value == 0) {
+            return "0";
+        }
+        uint256 temp = value;
+        uint256 digits;
+        while (temp != 0) {
+            digits++;
+            temp /= 10;
+        }
+        bytes memory buffer = new bytes(digits);
+        while (value != 0) {
+            digits -= 1;
+            buffer[digits] = bytes1(uint8(48 + uint256(value % 10)));
+            value /= 10;
+        }
+        return string(buffer);
+    }
+
+    /**
+     * @notice Convert address to string
+     * @param addr The address to convert
+     * @return String representation
+     */
+    function _addressToString(address addr) private pure returns (string memory) {
+        bytes32 value = bytes32(uint256(uint160(addr)));
+        bytes memory alphabet = "0123456789abcdef";
+        bytes memory str = new bytes(42);
+        str[0] = '0';
+        str[1] = 'x';
+        for (uint256 i = 0; i < 20; i++) {
+            str[2+i*2] = alphabet[uint8(value[i + 12] >> 4)];
+            str[3+i*2] = alphabet[uint8(value[i + 12] & 0x0f)];
+        }
+        return string(str);
+    }
+
+    /**
+     * @notice Create investment audit trail on HCS
+     * @param invoiceId The invoice ID
+     * @param investor The investor address
+     * @param amount Investment amount
+     * @param expectedReturn Expected return
+     * @return auditId The audit trail ID
+     */
+    function _createInvestmentAuditTrail(
+        uint256 invoiceId,
+        address investor,
+        uint256 amount,
+        uint256 expectedReturn
+    ) private returns (bytes32 auditId) {
+        require(address(hcs) != address(0), "HCS not initialized");
+
+        bytes memory auditData = abi.encode(
+            invoiceId,
+            investor,
+            amount,
+            expectedReturn,
+            block.timestamp
+        );
+
+        auditId = hcs.submitAuditTrail(
+            investmentTopic,
+            "INVESTMENT_MADE",
+            auditData
+        );
+
+        processedAudits[auditId] = true;
+        return auditId;
+    }
+
     // ============ VIEW FUNCTIONS ============
     
     function getInvoice(uint256 invoiceId) external view returns (Invoice memory) {
