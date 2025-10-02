@@ -7,10 +7,8 @@ import {
   Star, Award, ArrowRight, Play
 } from 'lucide-react';
 import { useEarnX } from '../../hooks/useEarnX';
-// Removed unused imports
-import { COMMODITIES, COUNTRIES } from '../../config/constants';
-import { apiService, type InvoiceSubmissionData, type VerificationResult } from '../../services/api';
-import { walletService, type WalletConnection, type TransactionData } from '../../services/wallet';
+import { COMMODITIES, COUNTRIES, HEDERA_TESTNET, HEDERA_TESTNET_CONFIG } from '../../config/constants';
+import { WalletDiagnostics } from '../WalletDiagnostics';
 
 interface SubmitInvoiceForm {
   commodity: string;
@@ -35,6 +33,9 @@ interface SubmissionResult {
   hash?: string;
   error?: string;
   invoiceId?: string;
+  message?: string;
+  isProcessing?: boolean;
+  suggestions?: string[];
 }
 
 export function SubmitInvoice() {
@@ -45,8 +46,7 @@ export function SubmitInvoice() {
     error,
     isCorrectNetwork,
     networkInfo,
-    submitInvoice,
-    verifyInvoice,
+    submitAndVerifyInvoice,
     lastTxHash,
     lastTxUrl,
     getTransactionUrl
@@ -96,15 +96,7 @@ export function SubmitInvoice() {
   // HCS Verification States
   const [verificationStatus, setVerificationStatus] = useState<'idle' | 'requesting' | 'pending' | 'verified' | 'rejected'>('idle');
   const [verificationProgress, setVerificationProgress] = useState(0);
-  const [hcsTransactionHash, setHcsTransactionHash] = useState<string>('');
   const [submittedInvoiceId, setSubmittedInvoiceId] = useState<number | null>(null);
-
-  // Hybrid Architecture States
-  const [walletConnection, setWalletConnection] = useState<WalletConnection | null>(null);
-  const [verificationResult, setVerificationResult] = useState<VerificationResult | null>(null);
-  const [transactionStep, setTransactionStep] = useState<'idle' | 'verification' | 'signing' | 'submission' | 'complete'>('idle');
-  const [realHashScanUrl, setRealHashScanUrl] = useState<string>('');
-  const [realNftTokenId, setRealNftTokenId] = useState<string>('');
 
   const handleInputChange = (field: keyof SubmitInvoiceForm, value: string) => {
     setFormData(prev => ({
@@ -196,12 +188,9 @@ export function SubmitInvoice() {
     }));
   };
 
-  // New Hybrid Architecture Submit Function
+  // Direct Blockchain Submit Function with Auto-Verification
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-
-    console.log('🚀 Starting hybrid invoice submission...');
-    console.log('📊 Connection status:', { isConnected, isCorrectNetwork, address });
 
     if (!isConnected || !isCorrectNetwork) {
       alert('Please connect to Hedera Testnet');
@@ -210,22 +199,14 @@ export function SubmitInvoice() {
 
     setIsSubmitting(true);
     setSubmissionResult(null);
-    setTransactionStep('verification');
 
     try {
-      // Step 1: Connect Wallet
-      console.log('🔗 Step 1: Connecting wallet...');
-      const connection = await walletService.connect();
-      setWalletConnection(connection);
-      console.log('✅ Wallet connected:', connection);
-
-      // Step 2: Prepare Invoice Data
+      // Prepare Invoice Data
       const documentFiles = Object.values(uploadedDocuments);
       let finalDocuments = documentFiles;
 
       // Create dummy documents if none uploaded (for testing)
       if (documentFiles.length === 0) {
-        console.log('⚠️ Creating dummy documents for testing...');
         const dummyDocuments = [];
         for (let i = 0; i < 4; i++) {
           const dummyContent = `Dummy document ${i + 1} content for testing`;
@@ -236,103 +217,74 @@ export function SubmitInvoice() {
         finalDocuments = dummyDocuments;
       }
 
-      const invoiceData: InvoiceSubmissionData = {
-        supplier: formData.exporterName || 'Test Supplier',
-        buyer: formData.buyerName || 'Test Buyer',
-        amount: formData.amount || '10000',
+      // Prepare invoice data for blockchain submission
+      const invoiceData = {
+        amount: parseFloat(formData.amount || '10000'),
         commodity: formData.commodity || 'Coffee',
         supplierCountry: formData.originCountry || 'NG',
         buyerCountry: 'KE', // Default to Kenya (supported)
-        dueDate: formData.dueDate || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-        aprBasisPoints: 1200, // 12% APR
-        documentFile: finalDocuments[0] // Use first document
+        dueDate: new Date(formData.dueDate || new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)),
+        description: formData.description || `${formData.commodity || 'Coffee'} trade from ${formData.originCountry || 'Nigeria'}`,
+        documents: finalDocuments,
+        buyerAddress: address // Use submitter's address as buyer for auto-verification
       };
 
-      console.log('📋 Invoice data prepared:', invoiceData);
-
-      // Step 3: Submit to Backend for Verification
-      console.log('🔍 Step 3: Submitting for verification...');
       setVerificationStatus('requesting');
-      setVerificationProgress(25);
-
-      const verification = await apiService.submitInvoiceForVerification(invoiceData);
-      setVerificationResult(verification);
-      console.log('✅ Verification completed:', verification);
-
-      setVerificationStatus('verified');
       setVerificationProgress(50);
 
-      // Step 4: Prepare and Sign Transaction
-      console.log('✍️ Step 4: Preparing transaction for signing...');
-      setTransactionStep('signing');
-      setVerificationProgress(75);
-
-      const transactionData = walletService.prepareInvoiceTransaction(invoiceData);
-      const signedTransactionBytes = await walletService.signTransaction(transactionData);
-      console.log('✅ Transaction signed successfully');
-
-      // Step 5: Submit to Blockchain with NFT Minting
-      console.log('📤 Step 5: Minting NFT and submitting to blockchain...');
-      setTransactionStep('submission');
-
-      // Generate document hashes for on-chain storage
-      const documentHashes = await Promise.all(
-        finalDocuments.map(async (file) => {
-          const buffer = await file.arrayBuffer();
-          const hashArray = await crypto.subtle.digest('SHA-256', buffer);
-          return Array.from(new Uint8Array(hashArray))
-            .map(b => b.toString(16).padStart(2, '0'))
-            .join('');
-        })
-      );
-
-      // Submit invoice with NFT minting
-      const blockchainResult = await apiService.submitInvoiceWithNFT({
-        invoiceId: verification.invoiceId || `INV-${Date.now()}`,
-        supplier: connection.accountId,
-        buyer: invoiceData.buyer,
-        amount: invoiceData.amount,
-        commodity: invoiceData.commodity,
-        supplierCountry: invoiceData.supplierCountry,
-        buyerCountry: invoiceData.buyerCountry,
-        dueDate: invoiceData.dueDate,
-        aprBasisPoints: invoiceData.aprBasisPoints,
-        documentHashes,
-      });
-
-      console.log('✅ NFT minted and transaction submitted:', blockchainResult);
-
-      // Step 6: Complete and Show Results
-      setTransactionStep('complete');
-      setVerificationProgress(100);
-      setRealHashScanUrl(blockchainResult.hashScanUrl || '');
-      setRealNftTokenId(blockchainResult.nftTokenId || '');
-      setHcsTransactionHash(blockchainResult.transactionId || '');
-
+      // Add a visual indicator that the transaction is being processed
       setSubmissionResult({
-        success: true,
-        hash: blockchainResult.transactionId,
-        invoiceId: blockchainResult.invoiceId || verification.invoiceId
+        success: false,
+        error: 'Processing transaction... Please confirm in your wallet',
+        isProcessing: true
       });
 
-      console.log('🎉 Invoice submission completed successfully!');
-      console.log('📋 Results:', {
-        transactionId: blockchainResult.transactionId,
-        hashScanUrl: blockchainResult.hashScanUrl,
-        nftTokenId: blockchainResult.nftTokenId,
-        invoiceId: blockchainResult.invoiceId
-      });
+      const result = await submitAndVerifyInvoice(invoiceData);
+
+      if (result.success) {
+        setVerificationStatus('verified');
+        setVerificationProgress(100);
+        
+        setSubmissionResult({
+          success: true,
+          hash: result.hash,
+          invoiceId: result.invoiceId,
+          message: result.message || 'Invoice submitted successfully!'
+        });
+      } else {
+        throw new Error(result.error || 'Submission failed');
+      }
 
     } catch (error) {
-      console.error('❌ Hybrid submission failed:', error);
+      let errorMessage = 'Transaction failed';
+      if (error instanceof Error) {
+        errorMessage = error.message;
+
+        const isRpcRejection = error.message.includes('RPC endpoint returned HTTP client error')
+          || error.message.includes('RPC endpoint rejected');
+
+        if (!isRpcRejection) {
+          // Provide more user-friendly error messages
+          if (error.message.includes('timeout')) {
+            errorMessage = 'Transaction timed out. Please check your wallet for any pending transactions and try again.';
+          } else if (error.message.includes('rejected')) {
+            errorMessage = 'Transaction was rejected. Please try again.';
+          } else if (error.message.includes('insufficient funds')) {
+            errorMessage = 'Insufficient HBAR balance. You need at least 0.1 HBAR for transaction fees.';
+          } else if (error.message.includes('wallet')) {
+            errorMessage = 'Wallet connection issue. Please ensure your wallet is unlocked and connected to Hedera Testnet.';
+          }
+        }
+      }
 
       setSubmissionResult({
         success: false,
-        error: error instanceof Error ? error.message : 'Transaction failed'
+        error: errorMessage,
+        isProcessing: false,
+        suggestions: (error as any).suggestions || []
       });
 
       setVerificationStatus('rejected');
-      setTransactionStep('idle');
     } finally {
       setIsSubmitting(false);
     }
@@ -349,23 +301,21 @@ export function SubmitInvoice() {
       dueDate: '',
       documents: []
     });
+    setDocuments([]);
     setUploadedDocuments({});
     setDocumentErrors({});
     setSubmissionResult(null);
-    setVerificationStatus('idle');
-    setVerificationProgress(0);
-    setHcsTransactionHash('');
     setSubmittedInvoiceId(null);
   };
 
   const fillTestData = () => {
     setFormData({
-      commodity: 'Coffee',
-      amount: '50000',
+      commodity: 'COFFEE',
+      amount: '10000',
       exporterName: 'Nigerian Coffee Exporters Ltd',
       buyerName: 'Kenyan Coffee Importers Ltd',
-      originCountry: 'NG', // Use Nigeria (supported)
-      description: 'Premium Arabica coffee beans, Grade A quality',
+      originCountry: 'NG',
+      description: 'Premium Arabica coffee beans from Nigeria to Kenya',
       dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0], // 30 days from now
       documents: []
     });
@@ -417,7 +367,7 @@ export function SubmitInvoice() {
             
             <div className="bg-red-50 p-4 rounded-xl mb-6">
               <div className="text-sm text-red-700">
-                <p>Required: Hedera Testnet (296)</p>
+                <p>Required: {HEDERA_TESTNET.name} ({HEDERA_TESTNET.chainId})</p>
                 <p>Current: {networkInfo.name}</p>
               </div>
             </div>
@@ -426,7 +376,7 @@ export function SubmitInvoice() {
               onClick={() => {
                 window.ethereum?.request({
                   method: 'wallet_switchEthereumChain',
-                  params: [{ chainId: '0x128' }], // 296 in hex
+                  params: [{ chainId: HEDERA_TESTNET_CONFIG.chainId }],
                 });
               }}
               className="w-full bg-gradient-to-r from-red-600 to-orange-600 text-white py-3 px-6 rounded-xl hover:from-red-700 hover:to-orange-700 transition-all duration-200 font-medium"
@@ -438,15 +388,6 @@ export function SubmitInvoice() {
       </div>
     );
   }
-
-  // Debug logging
-  console.log('🎯 Current state:', {
-    submissionResult,
-    verificationStatus,
-    verificationProgress,
-    isSubmitting,
-    submittedInvoiceId
-  });
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-emerald-50">
@@ -470,6 +411,11 @@ export function SubmitInvoice() {
           </div>
         </div>
 
+        {/* Wallet Diagnostics (Temporary for debugging) */}
+        {!isConnected || !isCorrectNetwork ? (
+          <WalletDiagnostics />
+        ) : null}
+
         {/* Error Display */}
         {error && (
           <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl mb-6">
@@ -480,19 +426,27 @@ export function SubmitInvoice() {
           </div>
         )}
 
+        {/* Processing Display */}
+        {submissionResult?.isProcessing && (
+          <div className="bg-blue-50 border border-blue-200 text-blue-700 px-4 py-3 rounded-xl mb-6">
+            <div className="flex items-center space-x-2">
+              <Loader2 className="w-5 h-5 animate-spin" />
+              <span>{submissionResult.error || 'Processing transaction...'}</span>
+            </div>
+          </div>
+        )}
+
         {/* Success Display with HCS Verification Status */}
-        {submissionResult?.success && (() => {
-          console.log('🎨 Rendering success UI with submissionResult:', submissionResult);
-          return (
-            <div className="space-y-4 mb-6">
+        {submissionResult?.success && (
+          <div className="space-y-4 mb-6">
               {/* Initial Success */}
               <div className="bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded-xl">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center space-x-2">
-                  <CheckCircle className="w-5 h-5" />
-                  <span>Invoice submitted successfully!</span>
-                </div>
-                {submissionResult.hash && (
+                    <CheckCircle className="w-5 h-5" />
+                    <span>{submissionResult.message || 'Invoice submitted successfully!'}</span>
+                  </div>
+                {submissionResult.hash && submissionResult.hash !== 'pending-confirmation' && submissionResult.hash !== 'pending' && (
                   <a
                     href={getTransactionUrl(submissionResult.hash)}
                     target="_blank"
@@ -612,16 +566,25 @@ export function SubmitInvoice() {
               </div>
             )}
           </div>
-          );
-        })()}
+        )}
 
         {/* Error Display */}
         {submissionResult?.error && (
-          <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl mb-6">
-            <div className="flex items-center space-x-2">
-              <XCircle className="w-5 h-5" />
-              <span>Error: {submissionResult.error}</span>
+          <div className="bg-red-50 border border-red-200 rounded-xl mb-6 p-4">
+            <div className="flex items-center space-x-2 mb-2">
+              <XCircle className="w-5 h-5 text-red-700" />
+              <span className="font-medium text-red-700">Error: {submissionResult.error}</span>
             </div>
+            {submissionResult.suggestions && submissionResult.suggestions.length > 0 && (
+              <div className="ml-7 mt-2">
+                <p className="text-sm font-medium text-red-700 mb-1">Suggestions:</p>
+                <ul className="list-disc list-inside text-sm text-red-600">
+                  {submissionResult.suggestions.map((suggestion, idx) => (
+                    <li key={idx}>{suggestion}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
         )}
 

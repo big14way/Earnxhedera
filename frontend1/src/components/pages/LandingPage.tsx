@@ -1,6 +1,6 @@
 import React from 'react';
 import { ArrowRight, Play, Target, TrendingUp, Shield, Globe } from 'lucide-react';
-import { TabId } from '@/types';
+import { TabId } from '../../types';
 
 interface LandingPageProps {
   setActiveTab: (tab: TabId) => void;

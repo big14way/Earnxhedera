@@ -9,7 +9,7 @@
     "EarnXPythPriceManager": "0x058aF11c3593ee587DB6a95b50424811d257ef30",
     "EarnXHederaVerification": "0x81b5F85ea76c109243C110acF376670C5a408fF4",
     "EarnXChainlinkVerification": "0xE16824F8E0242F6925eF6154B6C0E7fF034c1995",
-    "EarnXNativeSimple": "0x989a165519f1654490F089dB2d06D2921967c68a",
+    "EarnXNativeSimple": "0x4Db943864b037e30AAfF35EEdB74fB63fDF57166",
     "MockUSDC": "0xb3Dd2e6E5DcBFF6F2dAa568375b8467cAD363f01",
     "EarnXHCSVerification": "0xcc4Df62Be7675059997eAC6aA56900674708f9a5"
   },
@@ -35,13 +35,14 @@
       "LINK_USD": "0x8ac0c70fff57e9aefdf5edf44b51d62c2d433653cbb2cf5cc06bb115af04d221"
     }
   },
-  "lastUpdated": "2025-09-17T03:12:34.073Z",
+  "lastUpdated": "2025-09-27T23:24:55.391Z",
   "hcsConfig": {
     "verificationContract": "0xcc4Df62Be7675059997eAC6aA56900674708f9a5",
-    "protocolContract": "0x989a165519f1654490F089dB2d06D2921967c68a",
+    "protocolContract": "0x4Db943864b037e30AAfF35EEdB74fB63fDF57166",
     "verificationThreshold": 3,
     "verificationWindow": 300,
     "minStakeAmount": "1000000000",
+    "autoApproveInvoices": true,
     "features": {
       "automatedVerification": true,
       "consensusBasedApproval": true,

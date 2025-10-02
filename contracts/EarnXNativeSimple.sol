@@ -4,6 +4,7 @@ pragma solidity ^0.8.19;
 import "@openzeppelin/contracts/security/ReentrancyGuard.sol";
 import "@openzeppelin/contracts/access/Ownable.sol";
 import "@openzeppelin/contracts/security/Pausable.sol";
+import "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import "./interfaces/IHederaTokenService.sol";
 import "./interfaces/IHederaConsensusService.sol";
 import "./interfaces/IHederaFileService.sol";
@@ -40,6 +41,7 @@ contract EarnXNativeSimple is ReentrancyGuard, Ownable, Pausable {
     uint256 public invoiceCounter;
     uint256 public totalValueLocked;
     uint256 public totalInvestments;
+    bool public autoApproveInvoices;
     
     // ============ STRUCTS ============
     struct Invoice {
@@ -149,6 +151,8 @@ contract EarnXNativeSimple is ReentrancyGuard, Ownable, Pausable {
         string action,
         address actor
     );
+    
+    event AutoApproveInvoicesUpdated(bool enabled);
     
     event NativeTokensInitialized(
         address indexed invoiceToken,
@@ -329,6 +333,31 @@ contract EarnXNativeSimple is ReentrancyGuard, Ownable, Pausable {
         // Add to supplier's invoices
         supplierInvoices[msg.sender].push(invoiceId);
 
+        if (autoApproveInvoices) {
+            invoices[invoiceId].status = InvoiceStatus.VERIFIED;
+            invoices[invoiceId].buyer = msg.sender;
+            invoices[invoiceId].verified = true;
+            invoices[invoiceId].verificationMethod = VerificationMethod.MANUAL_ADMIN;
+
+            bytes32 autoAuditId = hcs.submitAuditTrail(
+                auditTopic,
+                "INVOICE_AUTO_VERIFIED",
+                abi.encode(invoiceId, msg.sender, block.timestamp)
+            );
+            invoices[invoiceId].auditTrailId = autoAuditId;
+            processedAudits[autoAuditId] = true;
+
+            emit InvoiceVerified(
+                invoiceId,
+                autoAuditId,
+                owner(),
+                block.timestamp
+            );
+
+            emit AuditTrailCreated(autoAuditId, auditTopic, "INVOICE_AUTO_VERIFIED", owner());
+            return invoiceId;
+        }
+
         // Submit to HCS for automated verification
         bytes32 hcsRequestId = hcsVerification.requestVerification{value: 0.01 ether}(
             invoiceId,
@@ -366,6 +395,11 @@ contract EarnXNativeSimple is ReentrancyGuard, Ownable, Pausable {
         
         return invoiceId;
     }
+
+    function setAutoApproveInvoices(bool enabled) external onlyOwner {
+        autoApproveInvoices = enabled;
+        emit AutoApproveInvoicesUpdated(enabled);
+    }
     
     /**
      * @notice Invest in a verified African trade invoice
@@ -387,8 +421,8 @@ contract EarnXNativeSimple is ReentrancyGuard, Ownable, Pausable {
         uint256 timeToMaturity = invoice.dueDate - block.timestamp;
         uint256 expectedReturn = amount + (amount * invoice.aprBasisPoints * timeToMaturity) / (10000 * 365 days);
         
-        // Mock USDC transfer for testing
-        // In real implementation: HTS.transferToken(usdcToken, msg.sender, address(this), int64(uint64(amount)))
+        bool transferSuccess = IERC20(usdcToken).transferFrom(msg.sender, address(this), amount);
+        require(transferSuccess, "USDC transfer failed");
         
         // Create investment record
         Investment memory investment = Investment({

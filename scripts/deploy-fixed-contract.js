@@ -1,6 +1,10 @@
 // Deploy the fixed EarnX contract with proper HTS support
 import pkg from 'hardhat';
 const { ethers } = pkg;
+import fs from 'fs';
+import path from 'path';
+
+const HEDERA_MIN_GAS_PRICE = 410000000000n;
 
 async function main() {
   console.log('🚀 Deploying Fixed EarnX Contract');
@@ -12,11 +16,21 @@ async function main() {
   const balance = await ethers.provider.getBalance(deployer.address);
   console.log('💰 Account balance:', ethers.formatEther(balance), 'HBAR\n');
 
-  // Mock addresses for dependencies (using existing addresses from testnet)
-  const mockHCS = '0xcc4Df62Be7675059997eAC6aA56900674708f9a5'; // Existing HCS verification
-  const mockHFS = '0x81b5F85ea76c109243C110acF376670C5a408fF4'; // Existing Hedera verification
-  const mockUSDC = '0x058aF11c3593ee587DB6a95b50424811d257ef30'; // Existing price manager
-  const mockHCSVerification = '0xcc4Df62Be7675059997eAC6aA56900674708f9a5'; // Existing HCS verification
+  const deploymentPath = path.join(process.cwd(), 'deployments', 'latest-hedera-testnet.json');
+  if (!fs.existsSync(deploymentPath)) {
+    throw new Error('Deployment data not found at deployments/latest-hedera-testnet.json');
+  }
+
+  const deploymentData = JSON.parse(fs.readFileSync(deploymentPath, 'utf8'));
+
+  const mockHCS = deploymentData.contracts?.MockHederaConsensusService;
+  const mockHFS = deploymentData.contracts?.MockHederaFileService;
+  const mockUSDC = deploymentData.contracts?.MockUSDC;
+  const mockHCSVerification = deploymentData.contracts?.EarnXHCSVerification;
+
+  if (!mockHCS || !mockHFS || !mockUSDC || !mockHCSVerification) {
+    throw new Error('Missing dependency addresses in deployment data. Please ensure HCS, HFS, MockUSDC, and EarnXHCSVerification are deployed.');
+  }
 
   console.log('📋 Using mock dependencies:');
   console.log('   HCS:', mockHCS);
@@ -34,7 +48,8 @@ async function main() {
       mockHCS,
       mockHFS,
       mockUSDC,
-      mockHCSVerification
+      mockHCSVerification,
+      { gasPrice: HEDERA_MIN_GAS_PRICE }
     );
 
     console.log('⏳ Waiting for deployment...');
@@ -45,10 +60,16 @@ async function main() {
     console.log('📋 Contract address:', contractAddress);
     console.log('🔗 HashScan:', `https://hashscan.io/testnet/contract/${contractAddress}`);
 
+    console.log('\n⚙️ Configuring EarnX contract settings...');
+    const autoApproveTx = await earnxContract.setAutoApproveInvoices(true, { gasPrice: HEDERA_MIN_GAS_PRICE });
+    console.log('📤 Auto-approve transaction:', autoApproveTx.hash);
+    await autoApproveTx.wait();
+    console.log('   ➤ Auto-approve invoices enabled');
+
     // Initialize HCS topics first (this should work)
     console.log('\n📝 Step 1: Initializing HCS Topics...');
     try {
-      const hcsTx = await earnxContract.initializeHCSTopics({ value: ethers.parseEther('1') });
+      const hcsTx = await earnxContract.initializeHCSTopics({ value: ethers.parseEther('1'), gasPrice: HEDERA_MIN_GAS_PRICE });
       console.log('📤 HCS initialization transaction:', hcsTx.hash);
       await hcsTx.wait();
       console.log('✅ HCS topics initialized successfully!');
@@ -59,7 +80,7 @@ async function main() {
     // Try to initialize native tokens with sufficient HBAR
     console.log('\n📝 Step 2: Initializing Native Tokens...');
     try {
-      const tokenTx = await earnxContract.initializeNativeTokens({ value: ethers.parseEther('10') });
+      const tokenTx = await earnxContract.initializeNativeTokens({ value: ethers.parseEther('10'), gasPrice: HEDERA_MIN_GAS_PRICE });
       console.log('📤 Token initialization transaction:', tokenTx.hash);
       await tokenTx.wait();
       console.log('✅ Native tokens initialized successfully!');
@@ -85,7 +106,7 @@ async function main() {
         'KE', // Kenya
         Math.floor(Date.now() / 1000) + 86400, // 1 day from now
         dummyDocs,
-        { value: ethers.parseEther('0.1') } // 0.1 HBAR fee
+        { value: ethers.parseEther('0.1'), gasPrice: HEDERA_MIN_GAS_PRICE } // 0.1 HBAR fee
       );
 
       console.log('📤 Invoice submission transaction:', invoiceTx.hash);
@@ -112,7 +133,6 @@ async function main() {
     console.log('3. Verify all functionality works as expected');
 
     // Save the new address to a file for easy reference
-    const fs = await import('fs');
     const newConfig = {
       EARNX_PROTOCOL: contractAddress,
       DEPLOYED_AT: new Date().toISOString(),
@@ -122,6 +142,15 @@ async function main() {
     
     fs.writeFileSync('deployed-contract.json', JSON.stringify(newConfig, null, 2));
     console.log('📄 Contract address saved to deployed-contract.json');
+
+    deploymentData.contracts.EarnXNativeSimple = contractAddress;
+    deploymentData.hcsConfig = {
+      ...deploymentData.hcsConfig,
+      protocolContract: contractAddress
+    };
+    deploymentData.lastUpdated = new Date().toISOString();
+    fs.writeFileSync(deploymentPath, JSON.stringify(deploymentData, null, 2));
+    console.log('💾 Deployment data updated');
 
   } catch (error) {
     console.error('💥 Deployment failed:', error);

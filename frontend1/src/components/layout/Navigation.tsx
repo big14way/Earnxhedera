@@ -2,8 +2,8 @@
 import React, { useState } from 'react';
 import { ConnectButton } from '@rainbow-me/rainbowkit';
 import {
-  Home, BarChart3, TrendingUp, FileText, Coins, Users, Shield,
-  Sparkles, Menu, X, Zap
+  Home, BarChart3, TrendingUp, FileText, Coins, Shield,
+  Sparkles, Menu, X
 } from 'lucide-react';
 import { TabId } from '../../types/index';
 

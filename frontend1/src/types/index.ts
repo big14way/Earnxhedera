@@ -74,6 +74,7 @@ export interface TransactionResult {
   responseLength?: number;
   message?: string;
   requestId?: string;
+  suggestions?: string[];
 }
 
 export interface ProtocolStats {

@@ -1,0 +1,703 @@
+// Enhanced EarnX Hook with proper balance updates and transaction handling
+import { useState, useEffect, useCallback } from 'react';
+// @ts-ignore
+import { useAccount, usePublicClient, useWalletClient } from 'wagmi';
+import { parseUnits, formatUnits, Address, parseAbiItem, decodeEventLog } from 'viem';
+import { CONTRACT_ADDRESSES } from '../config/constants';
+import EarnXNativeSimpleABI from '../abis/EarnXNativeSimple.json';
+import MockUSDCABI from '../abis/MockUSDC.json';
+
+const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:3001/api/v1';
+
+const INVESTMENT_EVENT = parseAbiItem(
+  'event InvestmentMade(uint256 indexed invoiceId,address indexed investor,uint256 amount,uint256 expectedReturn,bytes32 auditTrailId)'
+);
+
+interface TransactionResult {
+  success: boolean;
+  hash?: string;
+  error?: string;
+  message?: string;
+}
+
+interface TransactionHistoryEntry {
+  invoiceId: number;
+  amount: string;
+  expectedReturn: string;
+  hash: `0x${string}`;
+  blockNumber: bigint;
+  timestamp?: number;
+  auditTrailId?: string;
+}
+
+export function useEarnXFixed() {
+  const { address, isConnected } = useAccount();
+  const publicClient = usePublicClient();
+  const { data: walletClient } = useWalletClient();
+  
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [usdcBalance, setUsdcBalance] = useState('0');
+  const [nftGallery, setNftGallery] = useState<any[]>([]);
+  const [transactionHistory, setTransactionHistory] = useState<TransactionHistoryEntry[]>([]);
+
+  const mergeTransactionHistoryEntries = useCallback((entries: TransactionHistoryEntry[]) => {
+    if (!entries || entries.length === 0) {
+      return;
+    }
+
+    setTransactionHistory(prev => {
+      const map = new Map<string, TransactionHistoryEntry>();
+
+      const addEntries = (items: TransactionHistoryEntry[]) => {
+        for (const entry of items) {
+          const key = `${entry.hash}:${entry.invoiceId}`;
+          const existing = map.get(key);
+          if (!existing || entry.blockNumber > existing.blockNumber) {
+            map.set(key, entry);
+          }
+        }
+      };
+
+      addEntries(entries);
+      addEntries(prev);
+
+      const merged = Array.from(map.values());
+      merged.sort((a, b) => Number(b.blockNumber - a.blockNumber));
+      return merged;
+    });
+  }, []);
+
+  // Enhanced USDC Balance Fetching with automatic updates
+  const refreshUSDCBalance = useCallback(async (): Promise<string> => {
+    if (!publicClient || !address) {
+      setUsdcBalance('0');
+      return '0';
+    }
+
+    try {
+      console.log('💰 Fetching USDC balance for:', address);
+      
+      const balance = await publicClient.readContract({
+        address: CONTRACT_ADDRESSES.MOCK_USDC as Address,
+        abi: MockUSDCABI,
+        functionName: 'balanceOf',
+        args: [address],
+      }) as bigint;
+
+      const formattedBalance = formatUnits(balance, 6);
+      console.log('✅ USDC Balance:', formattedBalance);
+      
+      setUsdcBalance(formattedBalance);
+      return formattedBalance;
+    } catch (err: any) {
+      console.error('❌ Failed to get USDC balance:', err);
+      setUsdcBalance('0');
+      return '0';
+    }
+  }, [publicClient, address]);
+
+  const fetchTransactionHistory = useCallback(async (): Promise<TransactionHistoryEntry[]> => {
+    if (!publicClient || !address) {
+      setTransactionHistory([]);
+      return [];
+    }
+
+    try {
+      const logs = await publicClient.getLogs({
+        address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
+        event: INVESTMENT_EVENT,
+        args: { investor: address },
+        fromBlock: 0n,
+        toBlock: 'latest',
+      });
+
+      const entriesPromises = logs.map(async (log: any) => {
+        if (!log?.transactionHash) {
+          return null;
+        }
+
+        const blockNumber = log.blockNumber ?? 0n;
+        let timestamp: number | undefined;
+
+        try {
+          const block = await publicClient.getBlock({ blockNumber });
+          timestamp = Number(block.timestamp);
+        } catch (blockErr) {
+          console.warn('⚠️ Unable to fetch block for transaction history:', blockErr);
+        }
+
+        const amountValue = (log.args?.amount ?? 0n) as bigint;
+        const expectedReturnValue = (log.args?.expectedReturn ?? 0n) as bigint;
+
+        return {
+          invoiceId: Number((log.args?.invoiceId ?? 0n) as bigint),
+          amount: formatUnits(amountValue, 6),
+          expectedReturn: formatUnits(expectedReturnValue, 6),
+          hash: log.transactionHash as `0x${string}`,
+          blockNumber,
+          timestamp,
+          auditTrailId: log.args?.auditTrailId ? String(log.args.auditTrailId) : undefined,
+        } as TransactionHistoryEntry;
+      });
+
+      const entries = (await Promise.all(entriesPromises)).filter(Boolean) as TransactionHistoryEntry[];
+
+      entries.sort((a, b) => Number(b.blockNumber - a.blockNumber));
+      mergeTransactionHistoryEntries(entries);
+      return entries;
+    } catch (err) {
+      console.error('❌ Failed to fetch transaction history:', err);
+      setTransactionHistory([]);
+      return [];
+    }
+  }, [publicClient, address, mergeTransactionHistoryEntries]);
+
+  // Enhanced USDC Minting with proper transaction waiting
+  const mintTestUSDC = useCallback(async (amount: number = 10000): Promise<TransactionResult> => {
+    if (!walletClient || !address || !publicClient) {
+      return { success: false, error: 'Wallet not connected' };
+    }
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      console.log(`💰 Minting ${amount} test USDC...`);
+
+      // Prepare the transaction
+      const { request } = await publicClient.simulateContract({
+        address: CONTRACT_ADDRESSES.MOCK_USDC as Address,
+        abi: MockUSDCABI,
+        functionName: 'mintToSelf',
+        args: [parseUnits(amount.toString(), 6)],
+        account: address,
+      });
+
+      // Send transaction through wallet
+      const hash = await walletClient.writeContract(request);
+      console.log('📤 Transaction sent:', hash);
+
+      // Wait for transaction confirmation
+      console.log('⏳ Waiting for confirmation...');
+      const receipt = await publicClient.waitForTransactionReceipt({
+        hash,
+        confirmations: 1,
+        timeout: 120_000, // 2 minutes timeout
+      });
+
+      if (receipt.status === 'success') {
+        console.log('✅ USDC minted successfully!');
+        
+        // IMPORTANT: Wait a bit for blockchain state to update
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        
+        // Refresh balance after successful mint
+        await refreshUSDCBalance();
+        
+        return {
+          success: true,
+          hash,
+          message: `Successfully minted ${amount} test USDC`
+        };
+      } else {
+        throw new Error('Transaction failed');
+      }
+    } catch (err: any) {
+      console.error('❌ USDC minting failed:', err);
+      const errorMessage = err.message || 'USDC minting failed';
+      setError(errorMessage);
+      return { success: false, error: errorMessage };
+    } finally {
+      setLoading(false);
+    }
+  }, [walletClient, address, publicClient, refreshUSDCBalance]);
+
+  // Enhanced Investment Function with proper USDC transfer
+  const investInInvoice = useCallback(async (
+    invoiceId: number, 
+    amount: string
+  ): Promise<TransactionResult> => {
+    if (!walletClient || !address || !publicClient) {
+      return { success: false, error: 'Wallet not connected' };
+    }
+
+    setLoading(true);
+    setError(null);
+
+    try {
+      const amountInUnits = parseUnits(amount, 6);
+      console.log(`💰 Investing ${amount} USDC in Invoice #${invoiceId}`);
+
+      // Step 0: Validate invoice exists in smart contract
+      try {
+        console.log('🔍 Checking if invoice exists in smart contract...');
+        const invoiceExists = await publicClient.readContract({
+          address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
+          abi: EarnXNativeSimpleABI,
+          functionName: 'getInvoice',
+          args: [BigInt(invoiceId)],
+        }) as any;
+        
+        console.log('✅ Invoice found:', invoiceExists);
+        
+        // Check if invoice is verified and available for investment
+        if (!invoiceExists.verified) {
+          return {
+            success: false,
+            error: `Invoice #${invoiceId} is not verified yet. Only verified invoices can receive investments.`
+          };
+        }
+        
+        if (invoiceExists.status !== 1 && invoiceExists.status !== 2) {
+          return {
+            success: false,
+            error: `Invoice #${invoiceId} is not available for investment (status: ${invoiceExists.status})`
+          };
+        }
+      } catch (invoiceCheckError: any) {
+        console.error('❌ Invoice validation failed:', invoiceCheckError);
+        return {
+          success: false,
+          error: `Invoice #${invoiceId} does not exist in the smart contract. Please refresh the page and try again.`
+        };
+      }
+
+      // Step 1: Check USDC balance
+      const currentBalance = await refreshUSDCBalance();
+      if (parseFloat(currentBalance) < parseFloat(amount)) {
+        return { 
+          success: false, 
+          error: `Insufficient USDC balance. You have ${currentBalance} USDC` 
+        };
+      }
+
+      // Step 2: Approve USDC spending by EarnX contract
+      console.log('📝 Approving USDC spending...');
+      
+      const { request: approveRequest } = await publicClient.simulateContract({
+        address: CONTRACT_ADDRESSES.MOCK_USDC as Address,
+        abi: MockUSDCABI,
+        functionName: 'approve',
+        args: [CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address, amountInUnits],
+        account: address,
+      });
+
+      const approveHash = await walletClient.writeContract(approveRequest);
+      console.log('📤 Approval transaction sent:', approveHash);
+
+      try {
+        const approveReceipt = await publicClient.waitForTransactionReceipt({
+          hash: approveHash,
+          confirmations: 1,
+          timeout: 120_000, // 2 minutes timeout
+        });
+        console.log('✅ USDC spending approved');
+      } catch (approveErr: any) {
+        if (approveErr.message?.includes('Timed out while waiting for transaction')) {
+          console.log('⏰ Approval transaction timeout, but may still be pending. Continuing with investment...');
+          // Continue with investment - the approval might still go through
+        } else {
+          throw approveErr; // Re-throw other errors
+        }
+      }
+
+      // Step 3: Execute investment
+      console.log('💸 Executing investment...');
+      
+      const { request: investRequest } = await publicClient.simulateContract({
+        address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
+        abi: EarnXNativeSimpleABI,
+        functionName: 'investInInvoice',
+        args: [BigInt(invoiceId), amountInUnits],
+        account: address,
+      });
+
+      const investHash = await walletClient.writeContract(investRequest);
+      console.log('📤 Investment transaction sent:', investHash);
+
+      const receipt = await publicClient.waitForTransactionReceipt({
+        hash: investHash,
+        confirmations: 1,
+        timeout: 120_000, // 2 minutes timeout
+      });
+
+      if (receipt.status === 'success') {
+        console.log('✅ Investment successful!');
+        
+        await new Promise(resolve => setTimeout(resolve, 2000));
+
+        await refreshUSDCBalance();
+
+        const parsedEntries: TransactionHistoryEntry[] = [];
+        const blockNumber = receipt.blockNumber ?? 0n;
+        let blockTimestamp: number | undefined;
+
+        if (receipt.blockNumber) {
+          try {
+            const block = await publicClient.getBlock({ blockNumber: receipt.blockNumber });
+            blockTimestamp = Number(block.timestamp);
+          } catch (blockErr) {
+            console.warn('⚠️ Unable to fetch block for immediate history update:', blockErr);
+          }
+        }
+
+        for (const log of receipt.logs ?? []) {
+          try {
+            const topicsArray = log.topics ? [...log.topics] : [];
+            if (topicsArray.length === 0) {
+              continue;
+            }
+
+            const decoded = decodeEventLog({
+              abi: [INVESTMENT_EVENT],
+              data: log.data,
+              topics: topicsArray as [signature: `0x${string}`, ...args: `0x${string}`[]],
+            });
+
+            if (decoded.eventName !== 'InvestmentMade') {
+              continue;
+            }
+
+            const args: any = decoded.args;
+            if (!args) {
+              continue;
+            }
+
+            if ((args.investor as string)?.toLowerCase() !== address.toLowerCase()) {
+              continue;
+            }
+
+            parsedEntries.push({
+              invoiceId: Number(args.invoiceId),
+              amount: formatUnits(args.amount as bigint, 6),
+              expectedReturn: formatUnits(args.expectedReturn as bigint, 6),
+              hash: investHash as `0x${string}`,
+              blockNumber,
+              timestamp: blockTimestamp ?? Math.floor(Date.now() / 1000),
+              auditTrailId: args.auditTrailId ? String(args.auditTrailId) : undefined,
+            });
+          } catch (decodeErr) {
+            // Ignore logs that cannot be decoded
+          }
+        }
+
+        if (parsedEntries.length > 0) {
+          mergeTransactionHistoryEntries(parsedEntries);
+        } else {
+          await fetchTransactionHistory();
+        }
+
+        await fetchNFTGallery();
+        
+        return {
+          success: true,
+          hash: investHash,
+          message: `Successfully invested ${amount} USDC in Invoice #${invoiceId}`
+        };
+      } else {
+        throw new Error('Investment transaction failed');
+      }
+    } catch (err: any) {
+      console.error('❌ Investment failed:', err);
+      
+      // Handle timeout specifically
+      if (err.message?.includes('Timed out while waiting for transaction')) {
+        // Extract hash from error message if available
+        const hashMatch = err.message.match(/hash "(0x[a-fA-F0-9]{64})"/); 
+        const txHash = hashMatch ? hashMatch[1] : null;
+        
+        console.log('⏰ Transaction timeout, but transaction may still be pending:', txHash);
+        
+        // Return success with hash so user can track the transaction
+        if (txHash) {
+          // Still try to refresh balance in background
+          setTimeout(async () => {
+            try {
+              await refreshUSDCBalance();
+              await fetchTransactionHistory();
+              await fetchNFTGallery();
+            } catch (balanceErr) {
+              console.warn('Failed to refresh balance after timeout:', balanceErr);
+            }
+          }, 5000);
+          
+          return {
+            success: true,
+            hash: txHash,
+            message: `Transaction submitted! Hash: ${txHash}\n⏰ Network is slow - transaction is pending confirmation.`
+          };
+        }
+        
+        const errorMessage = `Transaction timeout - network is slow. Please check your transaction status manually.`;
+        setError(errorMessage);
+        return { success: false, error: errorMessage };
+      }
+      
+      // Handle contract revert errors with user-friendly messages
+      if (err.message?.includes('reverted')) {
+        if (err.message?.includes('Invoice does not exist')) {
+          const errorMessage = `Invoice #${invoiceId} does not exist in the smart contract. The invoice may have been removed or the ID is incorrect. Please refresh and try again.`;
+          setError(errorMessage);
+          return { success: false, error: errorMessage };
+        }
+        if (err.message?.includes('Invoice not verified')) {
+          const errorMessage = `Invoice #${invoiceId} is not yet verified. Only verified invoices can receive investments.`;
+          setError(errorMessage);
+          return { success: false, error: errorMessage };
+        }
+        if (err.message?.includes('Insufficient allowance') || err.message?.includes('transfer amount exceeds allowance')) {
+          const errorMessage = `USDC allowance insufficient. Please try the transaction again - the approval may need to be repeated.`;
+          setError(errorMessage);
+          return { success: false, error: errorMessage };
+        }
+      }
+      
+      // Handle simulation errors (before transaction is sent)
+      if (err.message?.includes('simulateContract')) {
+        if (err.message?.includes('Invoice does not exist')) {
+          const errorMessage = `Invoice #${invoiceId} does not exist in the smart contract. Please refresh the investment opportunities and try again.`;
+          setError(errorMessage);
+          return { success: false, error: errorMessage };
+        }
+      }
+      
+      const errorMessage = err.message || 'Investment failed';
+      setError(errorMessage);
+      return { success: false, error: errorMessage };
+    } finally {
+      setLoading(false);
+    }
+  }, [walletClient, address, publicClient, refreshUSDCBalance]);
+
+  // Enhanced NFT Gallery Fetching
+  const fetchNFTGallery = useCallback(async (): Promise<any[]> => {
+    if (!address || !publicClient) {
+      setNftGallery([]);
+      return [];
+    }
+
+    try {
+      console.log('🎨 Fetching NFT gallery for:', address);
+
+      // Method 1: Try fetching from backend API first (Hedera integration)
+      try {
+        const response = await fetch(`${API_BASE_URL}/hedera/nfts/${address}`);
+        if (response.ok) {
+          const data = await response.json();
+          if (data.success && data.nfts && data.nfts.length > 0) {
+            console.log(`✅ Found ${data.nfts.length} NFTs from Hedera`);
+            setNftGallery(data.nfts);
+            return data.nfts;
+          }
+        }
+      } catch (err) {
+        console.warn('⚠️ Backend NFT fetch failed, trying contract...');
+      }
+
+      // Method 2: Fetch from smart contract as fallback and to enrich data
+      try {
+        const totalInvoices = await publicClient.readContract({
+          address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
+          abi: EarnXNativeSimpleABI,
+          functionName: 'invoiceCounter',
+        }) as bigint;
+
+        const enriched: any[] = [];
+        const totalCount = Number(totalInvoices);
+
+        for (let i = 1; i <= totalCount; i++) {
+          try {
+            const invoice = await publicClient.readContract({
+              address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
+              abi: EarnXNativeSimpleABI,
+              functionName: 'getInvoice',
+              args: [BigInt(i)],
+            }) as any;
+
+            if (!invoice) {
+              continue;
+            }
+
+            const supplierMatches = invoice.supplier?.toLowerCase() === address.toLowerCase();
+
+            let userInvested = false;
+            try {
+              const investments = await publicClient.readContract({
+                address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
+                abi: EarnXNativeSimpleABI,
+                functionName: 'getInvoiceInvestments',
+                args: [BigInt(i)],
+              }) as any[];
+
+              userInvested = investments?.some((investment: any) => investment?.investor?.toLowerCase() === address.toLowerCase()) ?? false;
+
+              if (investments && investments.length > 0) {
+                enriched.push({
+                  tokenId: invoice.tokenId ? invoice.tokenId.toString() : `${i}`,
+                  serialNumber: i,
+                  name: `Invoice #${i}`,
+                  amount: formatUnits(invoice.amount, 6),
+                  commodity: invoice.commodity,
+                  supplierCountry: invoice.supplierCountry,
+                  buyerCountry: invoice.buyerCountry,
+                  verified: invoice.verified,
+                  status: Number(invoice.status),
+                  supplier: invoice.supplier,
+                  buyer: invoice.buyer,
+                  aprBasisPoints: Number(invoice.aprBasisPoints ?? 0),
+                  dueDate: Number(invoice.dueDate ?? 0),
+                  createdAt: Number(invoice.createdAt ?? 0),
+                  investments,
+                  userInvested,
+                  supplierMatches,
+                });
+                continue;
+              }
+            } catch (investmentErr) {
+              console.warn(`⚠️ Unable to load investments for invoice #${i}:`, investmentErr);
+            }
+
+            if (supplierMatches || invoice.verified) {
+              enriched.push({
+                tokenId: invoice.tokenId ? invoice.tokenId.toString() : `${i}`,
+                serialNumber: i,
+                name: `Invoice #${i}`,
+                amount: formatUnits(invoice.amount, 6),
+                commodity: invoice.commodity,
+                supplierCountry: invoice.supplierCountry,
+                buyerCountry: invoice.buyerCountry,
+                verified: invoice.verified,
+                status: Number(invoice.status),
+                supplier: invoice.supplier,
+                buyer: invoice.buyer,
+                aprBasisPoints: Number(invoice.aprBasisPoints ?? 0),
+                dueDate: Number(invoice.dueDate ?? 0),
+                createdAt: Number(invoice.createdAt ?? 0),
+                investments: [],
+                userInvested,
+                supplierMatches,
+              });
+            }
+          } catch (err) {
+            console.warn(`⚠️ Failed to fetch invoice #${i} for gallery:`, err);
+          }
+        }
+
+        console.log(`✅ Found ${enriched.length} NFT entries from contract`);
+        setNftGallery(enriched);
+        return enriched;
+      } catch (err) {
+        console.error('❌ Contract NFT fetch failed:', err);
+      }
+
+      setNftGallery([]);
+      return [];
+    } catch (error) {
+      console.error('❌ Error fetching NFT gallery:', error);
+      setNftGallery([]);
+      return [];
+    }
+  }, [address, publicClient]);
+
+  // Auto-refresh balance on mount and address change
+  useEffect(() => {
+    if (isConnected && address) {
+      refreshUSDCBalance();
+      fetchNFTGallery();
+      fetchTransactionHistory();
+    }
+  }, [isConnected, address, refreshUSDCBalance, fetchNFTGallery, fetchTransactionHistory]);
+
+  // Get verified invoices for investment opportunities
+  const getVerifiedInvoices = useCallback(async () => {
+    if (!publicClient) return [];
+
+    try {
+      console.log('📈 Reading invoiceCounter from smart contract...');
+      const totalInvoices = await publicClient.readContract({
+        address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
+        abi: EarnXNativeSimpleABI,
+        functionName: 'invoiceCounter',
+      }) as bigint;
+
+      const verifiedInvoices = [];
+      const totalCount = Number(totalInvoices);
+      console.log(`📈 Total invoices in contract: ${totalCount}`);
+
+      for (let i = 1; i <= totalCount; i++) {
+        try {
+          console.log(`🔍 Checking invoice #${i}...`);
+          const invoice = await publicClient.readContract({
+            address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
+            abi: EarnXNativeSimpleABI,
+            functionName: 'getInvoice',
+            args: [BigInt(i)],
+          }) as any;
+          
+          console.log(`📄 Invoice #${i} details:`, {
+            verified: invoice.verified,
+            status: invoice.status,
+            amount: formatUnits(invoice.amount, 6),
+            commodity: invoice.commodity
+          });
+
+          // Only include verified invoices that are active
+          if (invoice.verified && (invoice.status === 1 || invoice.status === 2)) {
+            console.log(`✅ Invoice #${i} is verified and active - adding to investment opportunities`);
+            verifiedInvoices.push({
+              id: i,
+              invoiceId: i,
+              amount: formatUnits(invoice.amount, 6),
+              commodity: invoice.commodity,
+              supplierCountry: invoice.supplierCountry,
+              buyerCountry: invoice.buyerCountry,
+              dueDate: new Date(Number(invoice.dueDate) * 1000).toISOString(),
+              aprBasisPoints: Number(invoice.aprBasisPoints),
+              verified: true,
+              verificationStatus: 'VERIFIED',
+            });
+          } else {
+            console.log(`⚠️ Invoice #${i} not eligible - verified: ${invoice.verified}, status: ${invoice.status}`);
+          }
+        } catch (err: any) {
+          console.warn(`❌ Failed to fetch invoice #${i}:`, err?.message || err);
+        }
+      }
+
+      console.log(`✅ Found ${verifiedInvoices.length} verified invoices`);
+      return verifiedInvoices;
+    } catch (err) {
+      console.error('❌ Failed to fetch verified invoices:', err);
+      return [];
+    }
+  }, [publicClient]);
+
+  return {
+    // Connection state
+    isConnected,
+    address,
+    loading,
+    error,
+
+    // Balances
+    usdcBalance,
+    refreshUSDCBalance,
+
+    // Functions
+    mintTestUSDC,
+    investInInvoice,
+    getVerifiedInvoices,
+
+    // NFT Gallery
+    nftGallery,
+    fetchNFTGallery,
+
+    // Transactions
+    transactionHistory,
+    fetchTransactionHistory,
+
+    // Clear error
+    clearError: () => setError(null),
+  };
+}

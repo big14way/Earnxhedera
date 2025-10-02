@@ -1,12 +1,13 @@
 // src/components/pages/ModernDashboard.tsx - Modern EarnX Dashboard with Hedera Integration
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { 
-  TrendingUp, BarChart3, Globe, RefreshCw, ExternalLink, Loader2, 
-  Shield, Zap, DollarSign, FileText, AlertCircle, CheckCircle, 
-  Clock, Bell, Copy, Eye, EyeOff, Calendar, ArrowUpRight,
+  TrendingUp, Globe, RefreshCw, ExternalLink,
+  DollarSign, FileText, AlertCircle, CheckCircle,
+  Copy, Eye, EyeOff, ArrowUpRight,
   Users, Activity, Wallet, Network, Hash
 } from 'lucide-react';
 import { useEarnX } from '../../hooks/useEarnX';
+import { HEDERA_TESTNET, HEDERA_TESTNET_CONFIG } from '../../config/constants';
 import { TabId } from '../../types/index';
 
 interface DashboardProps {
@@ -43,15 +44,10 @@ export function Dashboard({ setActiveTab }: DashboardProps) {
     isConnected,
     address,
     chainId,
-    loading,
     error,
     lastTxHash,
     lastTxUrl,
-    totalInvoices,
-    ethPrice,
-    usdcPrice,
     isCorrectNetwork,
-    networkInfo,
     getAfricanCountries,
     getPrices,
     transactionHistory,
@@ -66,13 +62,7 @@ export function Dashboard({ setActiveTab }: DashboardProps) {
   const [copied, setCopied] = useState(false);
 
   // Load data when connected
-  useEffect(() => {
-    if (isConnected && isCorrectNetwork) {
-      loadDashboardData();
-    }
-  }, [isConnected, isCorrectNetwork]);
-
-  const loadDashboardData = async () => {
+  const loadDashboardData = useCallback(async () => {
     setIsRefreshing(true);
     try {
       // Only load data that doesn't cause rate limiting
@@ -99,7 +89,13 @@ export function Dashboard({ setActiveTab }: DashboardProps) {
     } finally {
       setIsRefreshing(false);
     }
-  };
+  }, [getAfricanCountries, getPrices]);
+
+  useEffect(() => {
+    if (isConnected && isCorrectNetwork) {
+      loadDashboardData();
+    }
+  }, [isConnected, isCorrectNetwork, loadDashboardData]);
 
   const copyAddress = async () => {
     if (address) {
@@ -196,7 +192,7 @@ export function Dashboard({ setActiveTab }: DashboardProps) {
             <div className="bg-red-50 p-4 rounded-xl mb-6">
               <div className="text-sm text-red-700">
                 <p>Current: Chain ID {chainId}</p>
-                <p>Required: Hedera Testnet (296)</p>
+                <p>Required: {HEDERA_TESTNET.name} ({HEDERA_TESTNET.chainId})</p>
               </div>
             </div>
             
@@ -204,7 +200,7 @@ export function Dashboard({ setActiveTab }: DashboardProps) {
               onClick={() => {
                 window.ethereum?.request({
                   method: 'wallet_switchEthereumChain',
-                  params: [{ chainId: '0x128' }], // 296 in hex
+                  params: [{ chainId: HEDERA_TESTNET_CONFIG.chainId }],
                 });
               }}
               className="w-full bg-gradient-to-r from-red-600 to-orange-600 text-white py-3 px-6 rounded-xl hover:from-red-700 hover:to-orange-700 transition-all duration-200 font-medium"
@@ -234,7 +230,7 @@ export function Dashboard({ setActiveTab }: DashboardProps) {
               {/* Network Status */}
               <div className="flex items-center space-x-2 bg-green-50 px-3 py-2 rounded-lg">
                 <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
-                <span className="text-sm font-medium text-green-700">Hedera Testnet</span>
+                <span className="text-sm font-medium text-green-700">{HEDERA_TESTNET.name}</span>
               </div>
               
               {/* Address Display */}
