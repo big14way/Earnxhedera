@@ -1,0 +1,1 @@
+"use strict";(self.webpackChunkfrontend=self.webpackChunkfrontend||[]).push([[584],{40584:(e,n,f)=>{f.r(n),f.d(n,{default:()=>r.n});var r=f(57305)}}]);

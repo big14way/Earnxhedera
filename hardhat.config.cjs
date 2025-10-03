@@ -72,7 +72,7 @@ module.exports = {
       accounts: [process.env.HEDERA_PRIVATE_KEY || DEFAULT_PRIVATE_KEY],
       chainId: 296,
       gas: 6000000,
-      gasPrice: 380000000000, // 380 gwei - Hedera testnet minimum
+      gasPrice: 410000000000, // 410 gwei - Hedera testnet minimum
       timeout: 20000,
     },
     'hedera-mainnet': {

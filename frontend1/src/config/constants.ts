@@ -1,3 +1,24 @@
+const DEFAULT_HEDERA_RPC_URL = 'https://testnet.hashio.io/api';
+
+const primaryRpcFromEnv = process.env.REACT_APP_HEDERA_RPC_URL?.trim();
+const fallbackRpcEnv = process.env.REACT_APP_HEDERA_RPC_FALLBACK_URLS || '';
+
+const resolvedRpcUrls = Array.from(
+  new Set(
+    [
+      primaryRpcFromEnv && primaryRpcFromEnv.length > 0 ? primaryRpcFromEnv : DEFAULT_HEDERA_RPC_URL,
+      ...fallbackRpcEnv
+        .split(',')
+        .map(url => url.trim())
+        .filter(Boolean),
+      DEFAULT_HEDERA_RPC_URL,
+    ].filter(Boolean)
+  )
+);
+
+export const HEDERA_RPC_URLS = resolvedRpcUrls;
+export const HEDERA_PRIMARY_RPC_URL = resolvedRpcUrls[0] || DEFAULT_HEDERA_RPC_URL;
+
 export const COMMODITIES = [
   { value: '', label: 'Select commodity' },
   { value: 'COCOA', label: 'Cocoa' },
@@ -24,7 +45,7 @@ export const COUNTRIES = [
 // Hedera Testnet Contract Addresses (HCS VERIFICATION SYSTEM - LIVE)
 export const CONTRACT_ADDRESSES = {
   // Core Protocol (HCS-Integrated with Automated Verification)
-  EARNX_PROTOCOL: "0x989a165519f1654490F089dB2d06D2921967c68a",
+  EARNX_PROTOCOL: "0x4Db943864b037e30AAfF35EEdB74fB63fDF57166",
 
   // HCS Verification System (NEW - Automated Consensus Verification)
   HCS_VERIFICATION: "0xcc4Df62Be7675059997eAC6aA56900674708f9a5",
@@ -45,6 +66,10 @@ export const CONTRACT_ADDRESSES = {
   MOCK_USDC: "0xb3Dd2e6E5DcBFF6F2dAa568375b8467cAD363f01",
 };
 
+export const PROTOCOL_FEATURES = {
+  AUTO_APPROVE_INVOICES: true,
+};
+
 // Pyth Network Configuration
 export const PYTH_CONFIG = {
   CONTRACT_ADDRESS: '0xa2aa501b19aff244d90cc15a4cf739d2725b5729', // Hedera testnet
@@ -62,7 +87,8 @@ export const PYTH_CONFIG = {
 export const HEDERA_TESTNET = {
   chainId: 296,
   name: "Hedera Testnet",
-  rpcUrl: "https://testnet.hashio.io/api",
+  rpcUrl: HEDERA_PRIMARY_RPC_URL,
+  rpcUrls: HEDERA_RPC_URLS,
   blockExplorer: "https://hashscan.io/testnet",
   nativeCurrency: {
     name: "HBAR",
@@ -73,7 +99,7 @@ export const HEDERA_TESTNET = {
 
 // HashScan URLs
 export const getTransactionUrl = (txHash: string) =>
-  `${HEDERA_TESTNET.blockExplorer}/transaction/${txHash}`;
+  `${HEDERA_TESTNET.blockExplorer}/contract/${CONTRACT_ADDRESSES.EARNX_PROTOCOL}`;
 
 export const getContractUrl = (address: string) =>
   `${HEDERA_TESTNET.blockExplorer}/contract/${address}`;
@@ -83,6 +109,6 @@ export const HEDERA_TESTNET_CONFIG = {
   chainId: '0x128', // 296 in hex
   chainName: 'Hedera Testnet',
   nativeCurrency: HEDERA_TESTNET.nativeCurrency,
-  rpcUrls: [HEDERA_TESTNET.rpcUrl],
+  rpcUrls: HEDERA_TESTNET.rpcUrls,
   blockExplorerUrls: [HEDERA_TESTNET.blockExplorer],
 };

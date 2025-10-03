@@ -1,1 +1,0 @@
-(self.webpackChunkfrontend=self.webpackChunkfrontend||[]).push([[4147],{15340:()=>{},79838:()=>{}}]);

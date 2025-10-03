@@ -1,10 +1,9 @@
 // src/App.tsx - Complete EarnX App with URL Persistence
 import React, { useState, useEffect } from 'react';
-// @ts-ignore
-import { WagmiProvider } from 'wagmi';
+import { WagmiConfig } from 'wagmi';
 import { RainbowKitProvider } from '@rainbow-me/rainbowkit';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { config } from './wagmi';
+import { config, chains } from './wagmiConfig';
 import { TabId } from './types/index';
 import { Navigation } from './components/layout/Navigation';
 import { Footer } from './components/layout/Footer';
@@ -12,13 +11,7 @@ import { LandingPage } from './components/pages/LandingPage';
 import { Dashboard } from './components/pages/Dashboard';
 import InvestPage from './components/pages/InvestPage';
 import { SubmitInvoice } from './components/pages/SubmitInvoice';
-// import { NFTInvoiceGallery } from './components/NFTInvoiceGallery';
-
-
 import { VideoModal } from './components/ui/VideoModal';
-import { useEarnX } from './hooks/useEarnX';
-
-// import { useNFTInvoiceSystem } from './hooks/useNFTIvoiceSystem';
 
 const queryClient = new QueryClient();
 
@@ -52,13 +45,7 @@ function AppContent() {
   };
 
   const [activeTab, setActiveTab] = useState<TabId>(getInitialTab);
-
   const [showVideo, setShowVideo] = useState<boolean>(false);
-
-  // Hooks for blockchain integration
-  const { isConnected, submitInvoice, loading } = useEarnX();
-  // const { isCommitteeMember, committeeRole } = useInvestmentCommittee();
-  // const { getNFTStats } = useNFTInvoiceSystem();
 
   // Sync tab changes with URL
   const handleTabChange = (newTab: TabId) => {
@@ -87,7 +74,7 @@ function AppContent() {
     if (currentPath !== expectedPath) {
       window.history.replaceState({}, '', expectedPath);
     }
-  }, []); // Only run on mount
+  }, [activeTab]);
 
   // Get real data from hooks
   // const nftStats = getNFTStats();
@@ -117,16 +104,10 @@ function AppContent() {
         )}
         
         {activeTab === 'dashboard' && (
-          <Dashboard
-          setActiveTab={handleTabChange}
-        />
+          <Dashboard setActiveTab={handleTabChange} />
         )}
 
-        {activeTab === 'invest' && (
-          <InvestPage
-
-          />
-        )}
+        {activeTab === 'invest' && <InvestPage />}
         
         {activeTab === 'submit' && (
           <SubmitInvoice />
@@ -155,11 +136,11 @@ function AppContent() {
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <WagmiProvider config={config}>
-        <RainbowKitProvider>
+      <WagmiConfig config={config}>
+        <RainbowKitProvider chains={chains}>
           <AppContent />
         </RainbowKitProvider>
-      </WagmiProvider>
+      </WagmiConfig>
     </QueryClientProvider>
   );
 }

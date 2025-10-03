@@ -1,12 +1,13 @@
 // components/pages/InvestPage.tsx - Simplified Investment Page for EarnX
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   DollarSign, TrendingUp, FileText, AlertCircle, CheckCircle,
   ExternalLink, Loader2, RefreshCw, Zap, Hash, Clock, Users, Info
 } from 'lucide-react';
 import { useEarnX } from '../../hooks/useEarnX';
+import { useEarnXFixed } from '../../hooks/useEarnXFixed';
 import { apiService } from '../../services/api';
-import { hederaBlockchainService } from '../../services/hederaBlockchain';
+import { HEDERA_TESTNET, HEDERA_TESTNET_CONFIG } from '../../config/constants';
 
 interface InvestmentOpportunity {
   id: number;
@@ -18,45 +19,49 @@ interface InvestmentOpportunity {
   riskScore: number;
   expectedReturn: string;
   status: 'active' | 'funded' | 'completed';
+  nftTokenId?: string;
+  nftSerialNumber?: string;
+  hashScanUrl?: string;
 }
+
+type StatusMessage = {
+  type: 'success' | 'error' | 'warning' | 'info';
+  message: string;
+  hash?: `0x${string}`;
+  explorerUrl?: string;
+};
 
 export default function InvestPage() {
   const {
-    isConnected,
-    address,
-    loading,
-    error,
     totalInvoices,
     ethPrice,
     usdcPrice,
-    investInInvoice,
-    getVerifiedInvoices,
-    mintTestUSDC,
-    getUSDCBalance,
     lastTxHash,
     lastTxUrl,
     isCorrectNetwork,
     networkInfo
   } = useEarnX();
 
+  const {
+    isConnected,
+    address,
+    error,
+    usdcBalance,
+    mintTestUSDC,
+    investInInvoice,
+    getVerifiedInvoices,
+    refreshUSDCBalance,
+    transactionHistory,
+    fetchTransactionHistory
+  } = useEarnXFixed();
+
   const [opportunities, setOpportunities] = useState<InvestmentOpportunity[]>([]);
   const [selectedInvoice, setSelectedInvoice] = useState<number | null>(null);
   const [investmentAmount, setInvestmentAmount] = useState('');
   const [isInvesting, setIsInvesting] = useState(false);
-  const [statusMessage, setStatusMessage] = useState<{type: 'success' | 'error' | 'info', message: string} | null>(null);
-  const [usdcBalance, setUsdcBalance] = useState('0');
+  const [statusMessage, setStatusMessage] = useState<StatusMessage | null>(null);
   const [isMintingUSDC, setIsMintingUSDC] = useState(false);
-
-  // Load USDC balance
-  const loadUSDCBalance = async () => {
-    if (!isConnected) return;
-    try {
-      const balance = await getUSDCBalance();
-      setUsdcBalance(balance);
-    } catch (error) {
-      console.error('Failed to load USDC balance:', error);
-    }
-  };
+  const [isRefreshingHistory, setIsRefreshingHistory] = useState(false);
 
   // Handle USDC minting
   const handleMintUSDC = async (amount: number = 10000) => {
@@ -66,93 +71,213 @@ export default function InvestPage() {
       if (result.success) {
         setStatusMessage({
           type: 'success',
-          message: `Successfully minted ${amount} test USDC!`
+          message: `Successfully minted ${amount} test USDC!`,
+          hash: result.hash as `0x${string}` | undefined,
+          explorerUrl: result.hash ? `https://hashscan.io/testnet/transaction/${result.hash}` : undefined,
         });
-        await loadUSDCBalance(); // Refresh balance
+        await refreshUSDCBalance();
       } else {
         setStatusMessage({
           type: 'error',
-          message: result.error || 'Failed to mint USDC'
+          message: result.error || 'Failed to mint USDC',
+          hash: undefined,
+          explorerUrl: undefined,
         });
       }
     } catch (error: any) {
       setStatusMessage({
         type: 'error',
-        message: error.message || 'Failed to mint USDC'
+        message: error.message || 'Failed to mint USDC',
+        hash: undefined,
+        explorerUrl: undefined,
       });
     } finally {
       setIsMintingUSDC(false);
     }
   };
 
-  // Load verified invoices available for investment from blockchain
-  const loadInvestmentOpportunities = async () => {
+  // Load data on mount and when connection changes
+  const loadInvestmentOpportunities = useCallback(async () => {
     try {
-      console.log('📊 Loading on-chain investment opportunities...');
-      
-      // Fetch real on-chain invoices from HCS
-      const onChainInvoices = await apiService.getOnChainInvoices();
-      console.log('🔗 On-chain invoices:', onChainInvoices);
-      
-      // If no on-chain invoices, try getting from regular API
-      let invoicesToShow = onChainInvoices;
-      if (onChainInvoices.length === 0) {
-        console.log('📋 No on-chain invoices yet, loading from database...');
-        const verifiedInvoices = await getVerifiedInvoices();
-        invoicesToShow = verifiedInvoices;
+      console.log('📆 Loading investment opportunities...');
+
+      const consolidated: InvestmentOpportunity[] = [];
+
+      const isEligibleOpportunity = (invoiceData: any) => {
+        if (!invoiceData) {
+          return true;
+        }
+
+        if (invoiceData.verified === false) {
+          return false;
+        }
+
+        const rawStatus = invoiceData.status ?? invoiceData.verificationStatus ?? invoiceData.state;
+        if (typeof rawStatus === 'number') {
+          return rawStatus === 1 || rawStatus === 2;
+        }
+
+        if (typeof rawStatus === 'string') {
+          const normalizedStatus = rawStatus.toUpperCase();
+          const inactiveStatuses = new Set(['PENDING', 'REJECTED', 'PAID', 'COMPLETED', 'CLOSED', 'DEFAULTED']);
+          if (inactiveStatuses.has(normalizedStatus)) {
+            return false;
+          }
+
+          const activeStatuses = new Set(['VERIFIED', 'ACTIVE', 'FUNDING', 'AVAILABLE', 'OPEN']);
+          if (activeStatuses.has(normalizedStatus)) {
+            return true;
+          }
+        }
+
+        return true;
+      };
+
+      try {
+        const apiInvoices = await apiService.getOnChainInvoices();
+        for (let i = 0; i < apiInvoices.length; i++) {
+          const invoice = apiInvoices[i];
+          const invoiceData = invoice as any;
+          let id = parseInt(invoice.invoiceId || invoice.id);
+          if (!id || isNaN(id)) {
+            console.warn('⚠️ Invalid invoice ID from API, skipping', invoice);
+            continue;
+          }
+
+          if (!isEligibleOpportunity(invoiceData)) {
+            continue;
+          }
+
+          consolidated.push({
+            id,
+            amount: invoice.amount,
+            commodity: invoice.commodity,
+            supplierCountry: invoice.supplierCountry,
+            buyerCountry: invoice.buyerCountry,
+            dueDate: invoice.dueDate ? (typeof invoice.dueDate === 'string' ? invoice.dueDate.split('T')[0] : new Date(invoice.dueDate).toISOString().split('T')[0]) : new Date().toISOString().split('T')[0],
+            riskScore: invoice.aprBasisPoints ? invoice.aprBasisPoints / 100 : 12,
+            expectedReturn: invoice.aprBasisPoints ? (invoice.aprBasisPoints / 100).toFixed(1) : invoice.expectedReturn || '12.0',
+            status: 'active',
+            nftTokenId: invoiceData?.nftTokenId ? String(invoiceData.nftTokenId) : undefined,
+            nftSerialNumber: invoiceData?.nftSerialNumber ? String(invoiceData.nftSerialNumber) : undefined,
+            hashScanUrl: invoiceData?.hashScanUrl,
+          });
+        }
+      } catch (apiError) {
+        console.warn('⚠️ API invoice fetch failed; continuing with contract data', apiError);
       }
 
-      // Convert blockchain invoices to investment opportunities
-      const investmentOpportunities: InvestmentOpportunity[] = invoicesToShow.map((invoice: any) => ({
-        id: parseInt(invoice.invoiceId || invoice.id) || Math.floor(Math.random() * 1000000),
-        amount: invoice.amount,
-        commodity: invoice.commodity,
-        supplierCountry: invoice.supplierCountry,
-        buyerCountry: invoice.buyerCountry,
-        dueDate: invoice.dueDate ? (typeof invoice.dueDate === 'string' ? invoice.dueDate.split('T')[0] : new Date(invoice.dueDate).toISOString().split('T')[0]) : new Date().toISOString().split('T')[0],
-        riskScore: invoice.aprBasisPoints ? invoice.aprBasisPoints / 100 : 12,
-        expectedReturn: invoice.aprBasisPoints ? (invoice.aprBasisPoints / 100).toFixed(1) : invoice.expectedReturn || '12.0',
-        status: invoice.verificationStatus === 'VERIFIED' ? 'active' as const : 'active' as const,
-        nftTokenId: invoice.nftTokenId,
-        nftSerialNumber: invoice.nftSerialNumber,
-        hashScanUrl: invoice.hashScanUrl
-      }));
+      try {
+        const contractInvoices = await getVerifiedInvoices();
+        for (const invoice of contractInvoices) {
+          const invoiceData = invoice as any;
+          const id = Number(invoice.invoiceId || invoice.id);
+          if (!id || isNaN(id)) {
+            continue;
+          }
 
-      setOpportunities(investmentOpportunities);
-      console.log(`✅ Loaded ${investmentOpportunities.length} investment opportunities from blockchain`);
-    } catch (error) {
-      console.error('❌ Failed to load on-chain opportunities:', error);
+          if (!isEligibleOpportunity(invoiceData)) {
+            continue;
+          }
+
+          consolidated.push({
+            id,
+            amount: invoice.amount,
+            commodity: invoice.commodity,
+            supplierCountry: invoice.supplierCountry,
+            buyerCountry: invoice.buyerCountry,
+            dueDate: invoice.dueDate ? (typeof invoice.dueDate === 'string' ? invoice.dueDate.split('T')[0] : new Date(invoice.dueDate).toISOString().split('T')[0]) : new Date().toISOString().split('T')[0],
+            riskScore: invoice.aprBasisPoints ? invoice.aprBasisPoints / 100 : 12,
+            expectedReturn: invoice.aprBasisPoints ? (invoice.aprBasisPoints / 100).toFixed(1) : '12.0',
+            status: 'active',
+            nftTokenId: invoiceData?.nftTokenId ? String(invoiceData.nftTokenId) : undefined,
+            nftSerialNumber: invoiceData?.nftSerialNumber ? String(invoiceData.nftSerialNumber) : undefined,
+            hashScanUrl: invoiceData?.hashScanUrl,
+          });
+        }
+      } catch (contractError) {
+        console.error('❌ Contract invoice fetch failed:', contractError);
+      }
+
+      const unique = new Map<number, InvestmentOpportunity>();
+      for (const opportunity of consolidated) {
+        if (!opportunity || !opportunity.id || isNaN(opportunity.id)) {
+          continue;
+        }
+        unique.set(opportunity.id, opportunity);
+      }
+
+      const finalList = Array.from(unique.values());
+      setOpportunities(finalList);
+
+      setStatusMessage(prev => {
+        const preserveCurrent = prev && (prev.type === 'success' || prev.type === 'warning');
+
+        if (finalList.length === 0) {
+          if (preserveCurrent) {
+            return prev;
+          }
+
+          return {
+            type: 'info',
+            message: 'No verified invoices available for investment yet. Please check back later or submit an invoice to get started.',
+            hash: undefined,
+            explorerUrl: undefined,
+          };
+        }
+
+        if (preserveCurrent) {
+          return prev;
+        }
+
+        return null;
+      });
+    } catch (err) {
+      console.error('❌ Failed to load investment opportunities:', err);
       setStatusMessage({
         type: 'error',
-        message: 'Failed to load investment opportunities. Please try again.'
+        message: 'Failed to load investment opportunities. Please try again.',
+        hash: undefined,
+        explorerUrl: undefined,
       });
+    }
+  }, [getVerifiedInvoices]);
+
+  useEffect(() => {
+    if (!isConnected) {
+      return;
+    }
+
+    loadInvestmentOpportunities();
+    refreshUSDCBalance();
+    fetchTransactionHistory();
+  }, [isConnected, lastTxHash, loadInvestmentOpportunities, refreshUSDCBalance, fetchTransactionHistory]);
+
+  const formatTimestamp = (timestamp?: number) => {
+    if (!timestamp) {
+      return 'Pending confirmation';
+    }
+
+    return new Date(timestamp * 1000).toLocaleString();
+  };
+
+  const handleRefreshHistory = async () => {
+    setIsRefreshingHistory(true);
+    try {
+      await fetchTransactionHistory();
+    } finally {
+      setIsRefreshingHistory(false);
     }
   };
 
-  // Load data on mount and when connection changes
-  useEffect(() => {
-    loadInvestmentOpportunities();
-    loadUSDCBalance();
-  }, [isConnected]);
-
   // Calculate potential returns
-  const calculateReturns = (amount: string, expectedReturn: string) => {
-    const principal = parseFloat(amount) || 0;
-    const apr = parseFloat(expectedReturn) / 100;
-    const quarterlyReturn = (principal * apr) / 4; // Assuming 90-day terms
-    return {
-      principal,
-      quarterlyReturn,
-      totalReturn: principal + quarterlyReturn,
-      aprPercentage: expectedReturn
-    };
-  };
-
   const handleInvest = async (invoiceId: number, amount: string) => {
     if (!isConnected || !isCorrectNetwork) {
       setStatusMessage({
         type: 'error',
-        message: 'Please connect to Hedera Testnet'
+        message: 'Please connect to Hedera Testnet',
+        hash: undefined,
+        explorerUrl: undefined,
       });
       return;
     }
@@ -161,53 +286,75 @@ export default function InvestPage() {
     setStatusMessage(null);
 
     try {
-      console.log(`💰 Processing on-chain investment of ${amount} USDC in Invoice #${invoiceId}`);
+      console.log(`💰 Processing wallet investment of ${amount} USDC in Invoice #${invoiceId}`);
       
-      // Calculate expected return and maturity date
-      const opportunity = opportunities.find(o => o.id === invoiceId);
-      const expectedReturn = opportunity ? 
-        (parseFloat(amount) * (1 + parseFloat(opportunity.expectedReturn) / 100)).toFixed(2) : 
-        (parseFloat(amount) * 1.12).toFixed(2);
-      const maturityDate = opportunity?.dueDate || 
-        new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString();
-      
-      // Process investment on blockchain with token minting
-      const blockchainResult = await apiService.processInvestment({
-        invoiceId: invoiceId.toString(),
-        investor: address || '',
-        amount: amount,
-        expectedReturn: expectedReturn,
-        maturityDate: maturityDate
-      });
+      // Use the fixed investInInvoice function that handles wallet transactions
+      const result = await investInInvoice(invoiceId, amount);
 
-      if (blockchainResult?.success) {
+      if (result.success) {
+        // Determine if this was a timeout success or normal success
+        const isTimeoutSuccess = result.message?.includes('⏰ Network is slow');
+        
         setStatusMessage({
-          type: 'success',
-          message: `✅ Investment successful! ${amount} USDC invested in Invoice #${invoiceId}\n🔗 Transaction: ${blockchainResult.transactionId}\n📊 View on HashScan: ${blockchainResult.hashScanUrl}`
+          type: isTimeoutSuccess ? 'warning' : 'success',
+          message: isTimeoutSuccess ? 
+            `⏰ Transaction submitted but network is slow! The transaction is pending - your USDC balance will update when confirmed.` :
+            `✅ Investment successful! ${amount} USDC invested in Invoice #${invoiceId}`,
+          hash: result.hash as `0x${string}` | undefined,
+          explorerUrl: result.hash ? `https://hashscan.io/testnet/transaction/${result.hash}` : undefined,
         });
         
-        // Refresh opportunities and balance
+        // Always refresh opportunities and close modal
         await loadInvestmentOpportunities();
-        await loadUSDCBalance();
-        
         setSelectedInvoice(null);
         setInvestmentAmount('');
+        await refreshUSDCBalance();
         
-        // Open HashScan in new tab if available
-        if (blockchainResult.hashScanUrl) {
-          window.open(blockchainResult.hashScanUrl, '_blank');
+        // Open transaction on block explorer
+        if (result.hash) {
+          const explorerUrl = `https://hashscan.io/testnet/transaction/${result.hash}`;
+          window.open(explorerUrl, '_blank');
+        }
+        
+        // If timeout success, periodically check balance
+        if (isTimeoutSuccess) {
+          console.log('⏰ Setting up balance refresh check for timeout transaction');
+          const checkBalance = async () => {
+            try {
+              await refreshUSDCBalance();
+            } catch (err) {
+              console.warn('Balance refresh check failed:', err);
+            }
+          };
+          
+          // Check balance every 15 seconds for up to 3 minutes
+          let checks = 0;
+          const maxChecks = 12;
+          const checkInterval = setInterval(async () => {
+            checks++;
+            await checkBalance();
+            
+            if (checks >= maxChecks) {
+              clearInterval(checkInterval);
+              console.log('⏰ Stopped balance refresh checks');
+            }
+          }, 15000);
         }
       } else {
         setStatusMessage({
           type: 'error',
-          message: blockchainResult?.error || 'Investment failed'
+          message: result.error || 'Investment failed',
+          hash: undefined,
+          explorerUrl: undefined,
         });
       }
     } catch (error) {
       console.error('Investment error:', error);
       setStatusMessage({
         type: 'error',
-        message: error instanceof Error ? error.message : 'Investment failed'
+        message: error instanceof Error ? error.message : 'Investment failed',
+        hash: undefined,
+        explorerUrl: undefined,
       });
     } finally {
       setIsInvesting(false);
@@ -260,7 +407,7 @@ export default function InvestPage() {
             
             <div className="bg-red-50 p-4 rounded-xl mb-6">
               <div className="text-sm text-red-700">
-                <p>Required: Hedera Testnet (296)</p>
+                <p>Required: {HEDERA_TESTNET.name} ({HEDERA_TESTNET.chainId})</p>
                 <p>Current: {networkInfo.name}</p>
               </div>
             </div>
@@ -269,7 +416,7 @@ export default function InvestPage() {
               onClick={() => {
                 window.ethereum?.request({
                   method: 'wallet_switchEthereumChain',
-                  params: [{ chainId: '0x128' }], // 296 in hex
+                  params: [{ chainId: HEDERA_TESTNET_CONFIG.chainId }],
                 });
               }}
               className="w-full bg-gradient-to-r from-red-600 to-orange-600 text-white py-3 px-6 rounded-xl hover:from-red-700 hover:to-orange-700 transition-all duration-200 font-medium"
@@ -297,7 +444,8 @@ export default function InvestPage() {
             <div className="text-right">
               <div className="flex items-center space-x-2 bg-green-50 px-3 py-2 rounded-lg mb-2">
                 <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
-                <span className="text-sm font-medium text-green-700">Hedera Testnet</span>
+                <span className="text-sm font-medium text-green-700">{HEDERA_TESTNET.name}</span>
+                
               </div>
               <p className="text-sm text-gray-500">Connected: {address?.slice(0, 6)}...{address?.slice(-4)}</p>
             </div>
@@ -360,21 +508,47 @@ export default function InvestPage() {
         {/* Status Message */}
         {statusMessage && (
           <div className={`border px-4 py-3 rounded-xl mb-6 ${
-            statusMessage.type === 'success' 
+            statusMessage.type === 'success'
               ? 'bg-green-50 border-green-200 text-green-700'
               : statusMessage.type === 'error'
               ? 'bg-red-50 border-red-200 text-red-700'
+              : statusMessage.type === 'warning'
+              ? 'bg-amber-50 border-amber-200 text-amber-700'
               : 'bg-blue-50 border-blue-200 text-blue-700'
           }`}>
-            <div className="flex items-center space-x-2">
-              {statusMessage.type === 'success' ? (
-                <CheckCircle className="w-5 h-5" />
-              ) : statusMessage.type === 'error' ? (
-                <AlertCircle className="w-5 h-5" />
-              ) : (
-                <Clock className="w-5 h-5" />
+            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+              <div className="flex items-start space-x-2">
+                {statusMessage.type === 'success' ? (
+                  <CheckCircle className="w-5 h-5 mt-0.5" />
+                ) : statusMessage.type === 'error' ? (
+                  <AlertCircle className="w-5 h-5 mt-0.5" />
+                ) : statusMessage.type === 'warning' ? (
+                  <Clock className="w-5 h-5 mt-0.5" />
+                ) : (
+                  <Info className="w-5 h-5 mt-0.5" />
+                )}
+                <div className="space-y-2">
+                  <p className="whitespace-pre-line text-sm leading-relaxed">{statusMessage.message}</p>
+                  {statusMessage.hash && (
+                    <p className="text-xs text-gray-500">
+                      Tx Hash: <span className="font-mono break-all">{statusMessage.hash}</span>
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {statusMessage.explorerUrl && (
+                <a
+                  href={statusMessage.explorerUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center space-x-2 px-4 py-2 bg-white/70 hover:bg-white text-blue-700 rounded-lg transition-colors border border-blue-200"
+                >
+                  <Hash className="w-4 h-4" />
+                  <span>View on HashScan</span>
+                  <ExternalLink className="w-4 h-4" />
+                </a>
               )}
-              <span>{statusMessage.message}</span>
             </div>
           </div>
         )}
@@ -442,6 +616,86 @@ export default function InvestPage() {
               </div>
             </div>
           </div>
+        </div>
+
+        {/* Transaction History */}
+        <div className="bg-white rounded-2xl shadow-lg p-6 mb-8 border border-gray-100">
+          <div className="flex items-center justify-between mb-6">
+            <div>
+              <h2 className="text-2xl font-bold text-gray-800">On-Chain Transaction History</h2>
+              <p className="text-gray-600">Track your EarnX investments with direct HashScan links</p>
+            </div>
+            <button
+              onClick={handleRefreshHistory}
+              disabled={isRefreshingHistory}
+              className="flex items-center space-x-2 px-4 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-lg transition-colors disabled:opacity-60"
+            >
+              {isRefreshingHistory ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <RefreshCw className="w-4 h-4" />
+              )}
+              <span>{isRefreshingHistory ? 'Refreshing...' : 'Refresh'}</span>
+            </button>
+          </div>
+
+          {transactionHistory.length === 0 ? (
+            <div className="bg-gray-50 border border-dashed border-gray-200 rounded-xl p-6 text-center">
+              <p className="text-gray-600">No on-chain investments recorded yet. Complete an investment to see it appear here.</p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {transactionHistory.map((tx) => (
+                <div key={`${tx.hash}-${tx.invoiceId}`} className="border border-gray-200 rounded-xl p-5 hover:border-emerald-300 transition-colors">
+                  <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-4">
+                    <div>
+                      <p className="text-sm text-gray-500">Invoice</p>
+                      <p className="text-xl font-semibold text-gray-800">#{tx.invoiceId}</p>
+                    </div>
+                    {tx.hash && tx.hash !== '0x' ? (
+                      <a
+                        href={`https://hashscan.io/testnet/transaction/${tx.hash}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center space-x-2 px-4 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg transition-colors"
+                      >
+                        <Hash className="w-4 h-4" />
+                        <span>View on HashScan</span>
+                        <ExternalLink className="w-4 h-4" />
+                      </a>
+                    ) : (
+                      <span className="text-sm text-gray-500">Awaiting transaction hash...</span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-4 gap-4 text-sm">
+                    <div>
+                      <p className="text-gray-500">Invested Amount</p>
+                      <p className="text-gray-900 font-medium">{tx.amount} USDC</p>
+                    </div>
+                    <div>
+                      <p className="text-gray-500">Expected Return</p>
+                      <p className="text-gray-900 font-medium">{tx.expectedReturn} USDC</p>
+                    </div>
+                    <div>
+                      <p className="text-gray-500">Block</p>
+                      <p className="text-gray-900 font-medium">{tx.blockNumber?.toString()}</p>
+                    </div>
+                    <div>
+                      <p className="text-gray-500">Timestamp</p>
+                      <p className="text-gray-900 font-medium">{formatTimestamp(tx.timestamp)}</p>
+                    </div>
+                  </div>
+
+                  {tx.auditTrailId && (
+                    <div className="mt-3 text-xs text-gray-500">
+                      <span className="font-medium">Audit Trail:</span> {tx.auditTrailId}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Investment Opportunities */}

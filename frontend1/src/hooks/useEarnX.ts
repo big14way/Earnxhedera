@@ -1,12 +1,15 @@
 // hooks/useEarnXModern.ts - Modern EarnX Protocol Hook with Hedera Integration
 import { useState, useEffect, useCallback } from 'react';
-// @ts-ignore
-import { useAccount, useWriteContract, useReadContract, useWaitForTransactionReceipt, usePublicClient, useWalletClient } from 'wagmi';
-import { parseUnits, formatUnits, Address } from 'viem';
-import { TransactionResult, SubmitInvoiceForm, ProtocolStats } from '../types/index';
+import { usePublicClient, useWalletClient } from 'wagmi';
+import useWagmiHooks from './useWagmi';
+import { parseUnits, formatUnits, Address, keccak256, toHex, decodeEventLog, encodeFunctionData } from 'viem';
+import { ethers } from 'ethers';
+import { TransactionResult, ProtocolStats } from '../types/index';
+import { sendHederaTransaction, sendHederaTransactionRPC, getHederaTransactionStatus } from '../utils/hederaTransaction';
+import { parseContractError, debugContractState } from '../utils/debugContract';
+import { sendMetaMaskHederaTransaction, isMetaMaskWallet } from '../utils/metamaskHedera';
 
-
-import { CONTRACT_ADDRESSES, PYTH_CONFIG, getTransactionUrl } from '../config/constants';
+import { CONTRACT_ADDRESSES, PYTH_CONFIG, getTransactionUrl, HEDERA_TESTNET } from '../config/constants';
 import { pythService, FormattedPrice } from '../services/pythService';
 
 // Backend API configuration
@@ -15,17 +18,17 @@ const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || 'http://localhost:300
 // Import ABIs
 import EarnXNativeSimple from '../abis/EarnXNativeSimple.json';
 import EarnXPythPriceManager from '../abis/EarnXPythPriceManager.json';
-import EarnXHederaVerification from '../abis/EarnXHederaVerification.json';
-import EarnXChainlinkVerification from '../abis/EarnXChainlinkVerification.json';
-import EarnXHCSVerification from '../abis/EarnXHCSVerification.json'; // NEW: HCS Verification System
 import MockUSDC from '../abis/MockUSDC.json';
 
 const EarnXNativeSimpleABI = EarnXNativeSimple as any;
 const EarnXPythPriceManagerABI = EarnXPythPriceManager as any;
-const EarnXHederaVerificationABI = EarnXHederaVerification as any;
-const EarnXChainlinkVerificationABI = EarnXChainlinkVerification as any;
-const EarnXHCSVerificationABI = EarnXHCSVerification as any; // NEW: HCS Verification ABI
 const MockUSDCABI = MockUSDC as any;
+
+const debugLog = (...args: unknown[]) => {
+  if (process.env.REACT_APP_DEBUG === 'true') {
+    console.debug(...args);
+  }
+};
 
 interface InvoiceData {
   amount: number;
@@ -61,10 +64,12 @@ interface AfricanCountry {
 }
 
 export const useEarnX = () => {
+  const { useAccount, useWriteContract, useReadContract, useWaitForTransactionReceipt } = useWagmiHooks();
   const { address, isConnected, chainId } = useAccount();
   const publicClient = usePublicClient();
   const { data: walletClient } = useWalletClient();
   
+  // Check if connected to Hedera Testnet
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastTxHash, setLastTxHash] = useState<string | null>(null);
@@ -76,31 +81,18 @@ export const useEarnX = () => {
     data: earnxTxHash,
     isPending: earnxPending,
     error: earnxError,
-    status: earnxStatus
+    status: earnxStatus,
+    isSuccess: earnxSuccess
   } = useWriteContract();
-
-  const { 
-    writeContract: writePriceManager, 
-    data: priceTxHash, 
-    isPending: pricePending,
-    error: priceError 
-  } = useWriteContract();
+  const earnxTxHashHex = earnxTxHash as `0x${string}` | undefined;
+  const earnxTxHashString = earnxTxHashHex ?? (earnxTxHash ? String(earnxTxHash) : undefined);
 
   // Transaction receipt hooks with proper confirmation
   const {
     isLoading: earnxTxLoading,
-    isSuccess: earnxTxSuccess,
-    data: earnxTxReceipt,
-    error: earnxTxError
+    isSuccess: earnxTxSuccess
   } = useWaitForTransactionReceipt({
-    hash: earnxTxHash,
-  });
-
-  const { 
-    isLoading: priceTxLoading, 
-    isSuccess: priceTxSuccess 
-  } = useWaitForTransactionReceipt({
-    hash: priceTxHash,
+    hash: earnxTxHashHex,
   });
 
   // Read contract hooks for protocol stats
@@ -121,7 +113,6 @@ export const useEarnX = () => {
 
   // Live price state
   const [livePrices, setLivePrices] = useState<any>(null);
-  const [livePriceError, setLivePriceError] = useState<string | null>(null);
 
   // Protocol stats caching to prevent rate limiting
   const [protocolStatsCache, setProtocolStatsCache] = useState<{data: any, timestamp: number} | null>(null);
@@ -161,13 +152,8 @@ export const useEarnX = () => {
     return () => clearInterval(interval);
   }, [lastPriceUpdate]);
 
-  // Submit Invoice Function with Document Validation
-  const submitInvoice = useCallback(async (invoiceData: InvoiceData & { documents?: File[] }): Promise<TransactionResult> => {
-    console.log('🔧 submitInvoice called with:', invoiceData);
-    console.log('🔗 Connection status:', { isConnected, address, chainId });
-    console.log('📋 Contract address:', CONTRACT_ADDRESSES.EARNX_PROTOCOL);
-    console.log('🔧 writeEarnX function:', typeof writeEarnX);
-
+  // Submit Invoice Function with Document Validation and Auto-Verification
+  const submitInvoice = useCallback(async (invoiceData: InvoiceData & { documents?: File[], buyerAddress?: string }): Promise<TransactionResult> => {
     if (!isConnected || !address) {
       console.error('❌ Wallet not connected');
       return { success: false, error: 'Wallet not connected', hash: '' };
@@ -177,7 +163,7 @@ export const useEarnX = () => {
     setError(null);
 
     try {
-      const { amount, commodity, supplierCountry, buyerCountry, dueDate, description, documents } = invoiceData;
+      const { amount, commodity, supplierCountry, buyerCountry, dueDate, documents } = invoiceData;
 
       // Validate required documents (4 documents minimum)
       if (!documents || documents.length < 4) {
@@ -197,154 +183,390 @@ export const useEarnX = () => {
         throw new Error(`Document size too large. Maximum size is 10MB per document.`);
       }
 
-      console.log('📄 Processing documents for blockchain submission...');
-
-      // Convert documents to hex format for blockchain storage
+      // Convert documents to compact hashes for on-chain submission (avoid huge calldata)
+      // We hash the file bytes with keccak256 to produce a bytes32 per document.
       const documentHashes: string[] = [];
       for (const doc of documents) {
         const arrayBuffer = await doc.arrayBuffer();
         const uint8Array = new Uint8Array(arrayBuffer);
-        const hexString = '0x' + Array.from(uint8Array)
-          .map(b => b.toString(16).padStart(2, '0'))
-          .join('');
-        documentHashes.push(hexString);
-        console.log(`✅ Processed ${doc.name}: ${hexString.substring(0, 20)}...`);
+        // Create a hex representation and hash it
+        const contentHex = toHex(uint8Array);
+        const contentHash = keccak256(contentHex);
+        documentHashes.push(contentHash);
       }
-
-      console.log('🔗 Submitting invoice to blockchain...');
-      console.log('📊 Transaction args:', [
-        parseUnits(amount.toString(), 6),
-        commodity,
-        supplierCountry,
-        buyerCountry,
-        Math.floor(dueDate.getTime() / 1000),
-        documentHashes
-      ]);
 
       // Submit invoice (contract expects 6 parameters + payment)
       // The contract is payable, so we need to send some HBAR
       const submissionFee = parseUnits('0.1', 18); // 0.1 HBAR fee
 
-      console.log('💰 Sending submission fee:', submissionFee.toString(), 'wei (0.1 HBAR)');
-
-      // Call writeEarnX and handle the transaction
-      console.log('🚀 Calling writeEarnX...');
-
       // Store the current earnxTxHash to detect changes
-      const previousTxHash = earnxTxHash;
-      console.log('📤 Previous transaction hash:', previousTxHash);
+      const previousTxHash = earnxTxHashString;
 
-      // Call the write function
-      const writeResult = await writeEarnX({
-        address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
-        abi: EarnXNativeSimpleABI,
-        functionName: 'submitInvoice',
-        args: [
-          parseUnits(amount.toString(), 6), // USDC has 6 decimals
-          commodity,
-          supplierCountry,
-          buyerCountry,
-          Math.floor(dueDate.getTime() / 1000),
-          documentHashes // Use processed document hashes
-        ],
-        value: submissionFee // Add payment for the payable function
-      });
+      // Call the write function - this will trigger MetaMask/wallet
+      let transactionHash: string | undefined;
+      let finalTxHash: string | undefined; // Declare finalTxHash here
+      let metaMaskError: Error | null = null;
+      
+      try {
+        // Check if using MetaMask and use appropriate transaction handler
+        if (isMetaMaskWallet()) {
+          try {
+            // Use ethers Interface to encode function data
+            const iface = new ethers.utils.Interface(EarnXNativeSimpleABI);
+            const encodedData = iface.encodeFunctionData('submitInvoice', [
+              parseUnits(amount.toString(), 6),
+              commodity,
+              supplierCountry,
+              buyerCountry,
+              Math.floor(dueDate.getTime() / 1000),
+              documentHashes
+            ]);
+            
+            const txResult = await sendMetaMaskHederaTransaction({
+              to: CONTRACT_ADDRESSES.EARNX_PROTOCOL,
+              data: encodedData,
+              value: `0x${submissionFee.toString(16)}`,
+              gas: '0x1E8480', // 2M gas in hex
+              gasPrice: '0x9502F9000' // 40 Gwei in hex
+            });
+            
+            if (txResult.success) {
+              transactionHash = txResult.hash;
+              finalTxHash = transactionHash;
+            } else {
+              console.error('❌ MetaMask transaction failed:', txResult.error);
+              throw new Error(txResult.error || 'Transaction failed');
+            }
+          } catch (metaError: any) {
+            console.warn('⚠️ MetaMask transaction path failed, attempting walletClient fallback if available...', metaMaskError);
+          }
+        }
 
-      console.log('📤 writeEarnX result:', writeResult);
-      console.log('📤 earnxTxHash after write:', earnxTxHash);
+        if (!finalTxHash && walletClient && publicClient) {
+          const txResult = await sendHederaTransaction(
+            publicClient,
+            walletClient,
+            {
+              address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
+              abi: EarnXNativeSimpleABI,
+              functionName: 'submitInvoice',
+              args: [
+                parseUnits(amount.toString(), 6),
+                commodity,
+                supplierCountry,
+                buyerCountry,
+                Math.floor(dueDate.getTime() / 1000),
+                documentHashes
+              ],
+              value: submissionFee,
+              account: address as Address,
+              gas: BigInt(2000000)
+            }
+          );
+          
+          if (txResult.success) {
+            transactionHash = txResult.hash;
+            debugLog('✅ Hedera transaction successful:', transactionHash);
+            // Skip the waiting loop if we already have a hash
+            if (transactionHash) {
+              finalTxHash = transactionHash;
+            }
+          } else {
+            console.error('❌ Hedera transaction failed:', txResult.error);
+            throw new Error(txResult.error || 'Transaction failed');
+          }
+        }
 
-      // Wait for the transaction hash to be updated
-      let finalTxHash = earnxTxHash;
-      let attempts = 0;
-      while ((!finalTxHash || finalTxHash === previousTxHash) && attempts < 20) {
-        await new Promise(resolve => setTimeout(resolve, 500));
-        finalTxHash = earnxTxHash;
-        attempts++;
-        console.log(`⏳ Waiting for new transaction hash... attempt ${attempts}, current hash:`, finalTxHash);
+        if (!finalTxHash && !walletClient && metaMaskError) {
+          throw metaMaskError;
+        }
+
+        if (!finalTxHash && !walletClient) {
+          debugLog('🔧 Using writeEarnX hook...');
+          
+          // Debug contract state before transaction
+          await debugContractState(
+            publicClient,
+            CONTRACT_ADDRESSES.EARNX_PROTOCOL,
+            address
+          );
+          
+          await writeEarnX({
+            address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
+            abi: EarnXNativeSimpleABI,
+            functionName: 'submitInvoice',
+            args: [
+              parseUnits(amount.toString(), 6), // USDC has 6 decimals
+              commodity,
+              supplierCountry,
+              buyerCountry,
+              Math.floor(dueDate.getTime() / 1000),
+              documentHashes // Use processed document hashes
+            ],
+            value: submissionFee, // Add payment for the payable function
+            gas: BigInt(2000000), // Set explicit gas limit for Hedera (increased due to calldata)
+          });
+        }
+        
+        debugLog('✅ Write function called successfully');
+      } catch (writeError: any) {
+        console.error('❌ Write function error:', writeError);
+        if (writeError.message?.includes('user rejected') || writeError.message?.includes('User denied')) {
+          throw new Error('Transaction was rejected by user');
+        }
+        throw writeError;
       }
 
-      // If we still don't have a hash, try using the writeResult directly
-      if (!finalTxHash || finalTxHash === previousTxHash) {
-        console.log('⚠️ Using writeResult as fallback:', writeResult);
-        finalTxHash = writeResult || earnxTxHash;
+      debugLog('📤 Write function called, waiting for transaction...');
+      debugLog('🔍 Initial state:', { earnxTxHash: earnxTxHashString, previousTxHash, earnxPending, directHash: transactionHash });
+      
+      // If we got a hash from Hedera transaction handler, use it directly
+      if (!finalTxHash) {
+        finalTxHash = transactionHash;
+      }
+      
+      // Only run the waiting loop if we don't have a hash yet
+      if (!finalTxHash && !walletClient) {
+        // For Hedera, the transaction might be processed differently
+        // Let's use a more aggressive polling approach
+        let waitAttempts = 0;
+        const maxWaitAttempts = 120; // 60 seconds total
+        let lastLoggedHash = previousTxHash;
+        
+        debugLog('⏳ Waiting for transaction hash from hook...');
+        
+        // First, let's wait a bit for the transaction to be initiated
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        
+        while (waitAttempts < maxWaitAttempts) {
+          // Log state changes
+          if (earnxTxHashString !== lastLoggedHash) {
+            debugLog(`📍 Hash changed: ${lastLoggedHash} → ${earnxTxHashString}`);
+            lastLoggedHash = earnxTxHashString;
+          }
+          
+          // Check if we have a new hash
+          if (earnxTxHashString && earnxTxHashString !== previousTxHash) {
+            finalTxHash = earnxTxHashString;
+            debugLog('✅ Transaction hash received from hook:', finalTxHash);
+            break;
+          }
+          
+          // Log status periodically
+          if (waitAttempts % 10 === 0) { // Log every 5 seconds
+            debugLog(`⏳ Status check (${waitAttempts / 2}s):`, {
+              pending: earnxPending,
+              hash: earnxTxHashString,
+              error: earnxError?.message,
+              success: earnxSuccess,
+              status: earnxStatus
+            });
+          }
+          
+          // Check if the user rejected the transaction
+          if (earnxError) {
+            console.error('❌ Transaction error detected:', earnxError);
+            if (earnxError.message?.includes('rejected') || earnxError.message?.includes('denied')) {
+              throw new Error('Transaction was rejected by user');
+            }
+          }
+          
+          await new Promise(resolve => setTimeout(resolve, 500));
+          waitAttempts++;
+        }
       }
 
       if (!finalTxHash) {
-        console.warn('⚠️ Transaction hash not available, but transaction may have been sent');
-        // Return success without hash - we'll check blockchain state later
-        return {
-          success: true,
-          hash: 'pending-confirmation',
-          invoiceId: 'pending',
-          message: 'Transaction sent but hash not immediately available. Check your wallet for confirmation.'
-        };
-      }
-
-      console.log('📤 Final transaction hash:', finalTxHash);
-
-      // Try to get the transaction receipt to confirm success
-      try {
-        console.log('⏳ Waiting for transaction confirmation...');
-        const receipt = await publicClient.waitForTransactionReceipt({
-          hash: finalTxHash as `0x${string}`,
-          timeout: 30000 // 30 seconds timeout
-        });
-
-        console.log('📋 Transaction receipt:', receipt);
-
-        if (receipt.status === 'success') {
-          console.log('✅ Transaction confirmed successfully!');
-
-          // Try to extract invoice ID from logs
-          let invoiceId = 'pending';
-          if (receipt.logs && receipt.logs.length > 0) {
-            // Look for InvoiceSubmitted event
-            const invoiceLog = receipt.logs.find((log: any) => log.topics && log.topics.length > 0);
-            if (invoiceLog) {
-              console.log('📄 Found invoice creation log:', invoiceLog);
-              // The invoice ID is typically the first indexed parameter
-              invoiceId = invoiceLog.topics[1] ? parseInt(invoiceLog.topics[1], 16).toString() : 'pending';
+        // Check one more time after the loop
+        if (earnxTxHashString && earnxTxHashString !== previousTxHash) {
+          finalTxHash = earnxTxHashString;
+        } else {
+          console.error('❌ Transaction hash not received after 60 seconds');
+          debugLog('📋 Final state:', { 
+            earnxPending, 
+            earnxTxHash: earnxTxHashString, 
+            earnxError,
+            earnxSuccess,
+            earnxStatus 
+          });
+          
+          // Check if the transaction was successful despite no hash
+          if (earnxSuccess) {
+            debugLog('⚠️ Transaction appears successful but no hash received');
+            debugLog('📋 Please check your wallet or Hedera explorer for the transaction');
+            throw new Error('Transaction submitted but hash not captured. Please check HashScan for your recent transactions.');
+          } else if (earnxPending) {
+            // For Hedera, provide a more specific message
+            throw new Error('Transaction is pending. Please check your wallet (MetaMask/HashPack) and ensure you\'ve approved the transaction. Hedera transactions may take longer to confirm.');
+          } else {
+            // Try alternative RPC method for Hedera
+            debugLog('⚠️ Attempting alternative transaction method...');
+            if (walletClient) {
+              // Encode the function call
+              const encodedData = encodeFunctionData({
+                abi: EarnXNativeSimpleABI,
+                functionName: 'submitInvoice',
+                args: [
+                  parseUnits(amount.toString(), 6),
+                  commodity,
+                  supplierCountry,
+                  buyerCountry,
+                  Math.floor(dueDate.getTime() / 1000),
+                  documentHashes
+                ]
+              });
+              
+              const rpcResult = await sendHederaTransactionRPC(walletClient, {
+                from: address as Address,
+                to: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
+                data: `0x${encodedData.slice(2)}`,
+                value: submissionFee,
+                gas: BigInt(2000000),
+              });
+              
+              if (rpcResult.success && rpcResult.hash) {
+                finalTxHash = rpcResult.hash;
+                debugLog('✅ Alternative method successful:', finalTxHash);
+              } else {
+                throw new Error('Transaction submission failed. Please ensure your wallet is properly connected to Hedera Testnet.');
+              }
+            } else {
+              throw new Error('Transaction submission timed out. Please ensure your wallet is unlocked and connected to Hedera Testnet.');
             }
           }
-
-          return { success: true, hash: finalTxHash, invoiceId };
-        } else {
-          throw new Error('Transaction failed on blockchain');
         }
-      } catch (receiptError) {
-        console.warn('⚠️ Could not get transaction receipt:', receiptError);
-        // Still return success since the transaction was sent
-        return { success: true, hash: finalTxHash, invoiceId: 'pending' };
+      }
+
+      debugLog('📤 Final transaction hash:', finalTxHash);
+
+      // Try to get the transaction receipt to confirm success
+      if (finalTxHash) {
+        try {
+          debugLog('⏳ Waiting for Hedera transaction confirmation...');
+          
+          // Use Hedera-specific status check
+          const statusResult = await getHederaTransactionStatus(
+            publicClient,
+            finalTxHash,
+            30000 // 30 seconds timeout
+          );
+          
+          const receipt = statusResult.receipt;
+          debugLog('📋 Transaction status:', statusResult);
+
+          if (statusResult.confirmed) {
+            debugLog('✅ Transaction confirmed successfully!');
+
+            // Try to extract invoice ID from logs
+            let invoiceId: string | 'pending' = 'pending';
+            if (receipt && receipt.logs && receipt.logs.length > 0) {
+              for (const log of receipt.logs) {
+                if (!log.topics || log.topics.length === 0) continue;
+
+                const rawTopics = log.topics as string[];
+                if (!rawTopics || rawTopics.length === 0) {
+                  continue;
+                }
+
+                const normalizedTopics = rawTopics.map(topic => topic as `0x${string}`) as [`0x${string}`, ...`0x${string}`[]];
+
+                try {
+                  const decoded = decodeEventLog({
+                    abi: EarnXNativeSimpleABI,
+                    data: log.data as `0x${string}`,
+                    topics: normalizedTopics,
+                  }) as { eventName: string; args?: Record<string, unknown> };
+
+                  if (decoded.eventName === 'InvoiceCreated' && decoded.args) {
+                    const decodedId = decoded.args.invoiceId ?? decoded.args.id;
+                    if (decodedId !== undefined) {
+                      let normalizedId: bigint;
+                      if (typeof decodedId === 'bigint') {
+                        normalizedId = decodedId;
+                      } else if (typeof decodedId === 'number') {
+                        normalizedId = BigInt(decodedId);
+                      } else {
+                        normalizedId = BigInt(decodedId as string);
+                      }
+
+                      invoiceId = normalizedId.toString();
+                      debugLog('📄 Decoded InvoiceCreated event:', decoded.args, 'Resolved invoiceId:', invoiceId);
+                      break;
+                    }
+                  }
+                } catch (decodeError) {
+                  // Not an EarnX event or failed to decode; skip
+                }
+              }
+            }
+
+            if (invoiceId === 'pending' && publicClient) {
+              try {
+                const latestCounter = await publicClient.readContract({
+                  address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
+                  abi: EarnXNativeSimpleABI,
+                  functionName: 'invoiceCounter',
+                  args: [],
+                }) as unknown;
+                const counterBigInt = typeof latestCounter === 'bigint'
+                  ? latestCounter
+                  : BigInt(latestCounter as string);
+                invoiceId = counterBigInt.toString();
+                debugLog('🔢 Fallback invoice counter used:', invoiceId);
+              } catch (counterError) {
+                console.warn('⚠️ Could not fetch invoice counter fallback:', counterError);
+              }
+            }
+
+            return { success: true, hash: finalTxHash || '', invoiceId };
+          } else {
+            throw new Error('Transaction failed on blockchain');
+          }
+        } catch (receiptError) {
+          console.warn('⚠️ Could not get transaction receipt:', receiptError);
+          // Still return success since the transaction was sent
+          return { success: true, hash: finalTxHash || '', invoiceId: 'pending' };
+        }
+      } else {
+        // No transaction hash but might be processing
+        console.warn('⚠️ No transaction hash available');
+        return { success: true, hash: '', invoiceId: 'pending', message: 'Transaction submitted, please check wallet' };
       }
     } catch (err: any) {
       console.error('💥 submitInvoice error:', err);
 
-      // Try to extract more specific error information
-      let errorMessage = 'Transaction failed';
-      if (err.message) {
-        if (err.message.includes('insufficient funds')) {
-          errorMessage = 'Insufficient HBAR balance for transaction fee (need ~0.1 HBAR)';
-        } else if (err.message.includes('revert')) {
-          errorMessage = 'Transaction reverted - check contract requirements';
-        } else if (err.message.includes('gas')) {
-          errorMessage = 'Gas estimation failed - transaction may revert';
-        } else {
-          errorMessage = err.message;
-        }
+      // Use debug utility for better error parsing
+      const parsedError = parseContractError(err);
+      console.error('📊 Parsed error:', parsedError);
+      
+      // Log suggestions
+      if (parsedError.suggestions.length > 0) {
+        debugLog('💡 Suggestions:');
+        parsedError.suggestions.forEach(s => debugLog('  - ' + s));
       }
 
-      console.error('💡 Error details:', {
-        message: err.message,
-        code: err.code,
-        data: err.data
-      });
-
-      setError(errorMessage);
-      return { success: false, error: errorMessage, hash: '' };
+      setError(parsedError.message);
+      return { 
+        success: false, 
+        error: parsedError.message, 
+        hash: '',
+        suggestions: parsedError.suggestions 
+      };
     } finally {
       setLoading(false);
     }
-  }, [isConnected, address, writeEarnX, earnxTxHash, setPriceUpdateData, setLastPriceUpdate, chainId]);
+  }, [
+    isConnected,
+    address,
+    writeEarnX,
+    earnxTxHash,
+    earnxPending,
+    earnxError,
+    earnxSuccess,
+    earnxStatus,
+    publicClient,
+    walletClient
+  ]);
 
   // Verify Invoice Function (Admin only)
   const verifyInvoice = useCallback(async (invoiceId: number, buyerAddress: string): Promise<TransactionResult> => {
@@ -356,7 +578,10 @@ export const useEarnX = () => {
     setError(null);
 
     try {
-      console.log('🔗 Calling verifyInvoiceManual with:', { invoiceId, buyerAddress });
+      debugLog('🔗 Calling verifyInvoiceManual with:', { invoiceId, buyerAddress });
+      
+      // Store previous hash to detect changes
+      const previousHash = earnxTxHashString;
 
       await writeEarnX({
         address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
@@ -365,8 +590,24 @@ export const useEarnX = () => {
         args: [invoiceId, buyerAddress as Address],
       });
 
-      console.log('✅ Invoice verification transaction sent');
-      return { success: true, hash: earnxTxHash || '' };
+      // Wait for transaction hash
+      let verifyTxHash: string | undefined;
+      let attempts = 0;
+      
+      while (attempts < 40) { // 20 seconds max
+        if (earnxTxHashString && earnxTxHashString !== previousHash) {
+          verifyTxHash = earnxTxHashString;
+          break;
+        }
+      }
+      
+      if (!verifyTxHash) {
+        console.warn('⚠️ Verification transaction sent but hash not captured');
+        return { success: true, hash: 'pending', message: 'Verification initiated, check wallet' };
+      }
+
+      debugLog('✅ Invoice verification transaction sent:', verifyTxHash);
+      return { success: true, hash: verifyTxHash };
     } catch (err: any) {
       console.error('❌ Invoice verification failed:', err);
       const errorMessage = err.message || 'Verification failed';
@@ -377,7 +618,87 @@ export const useEarnX = () => {
     }
   }, [isConnected, address, writeEarnX, earnxTxHash]);
 
+  // Submit and Verify Invoice Function (combines submission and auto-verification)
+  const submitAndVerifyInvoice = useCallback(async (invoiceData: InvoiceData & { documents?: File[], buyerAddress?: string }): Promise<TransactionResult> => {
+    debugLog('🚀 Starting submit and verify process...');
+    
+    // First submit the invoice
+    const submitResult = await submitInvoice(invoiceData);
+    
+    if (!submitResult.success) {
+      return submitResult;
+    }
+    
+    // If we don't have a proper hash, return with a message
+    if (!submitResult.hash || submitResult.hash === 'pending-confirmation') {
+      return {
+        ...submitResult,
+        message: 'Invoice submission initiated. Please confirm in your wallet and check the transaction status.'
+      };
+    }
+    
+    if (submitResult.invoiceId && submitResult.invoiceId !== 'pending' && publicClient) {
+      try {
+        const invoice = await publicClient.readContract({
+          address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
+          abi: EarnXNativeSimpleABI,
+          functionName: 'getInvoice',
+          args: [BigInt(submitResult.invoiceId)]
+        }) as any;
 
+        if (invoice && invoice.verified) {
+          debugLog('✅ Invoice auto-verified by contract logic.');
+          return {
+            success: true,
+            hash: submitResult.hash,
+            invoiceId: submitResult.invoiceId,
+            message: 'Invoice submitted and verified successfully! You can now invest in it.'
+          };
+        }
+      } catch (invoiceCheckError) {
+        console.warn('⚠️ Unable to confirm invoice verification status:', invoiceCheckError);
+      }
+    }
+
+    // If still not verified, attempt manual verification as fallback
+    if (submitResult.invoiceId && submitResult.invoiceId !== 'pending') {
+      const buyerAddr = invoiceData.buyerAddress || address;
+      if (buyerAddr) {
+        debugLog('🔐 Attempting fallback verification...', { invoiceId: submitResult.invoiceId, buyerAddress: buyerAddr });
+        try {
+          await new Promise(resolve => setTimeout(resolve, 5000));
+          const verifyResult = await verifyInvoice(parseInt(submitResult.invoiceId), buyerAddr);
+          if (verifyResult.success) {
+            debugLog('✅ Invoice verified via fallback path.');
+            return {
+              success: true,
+              hash: submitResult.hash,
+              invoiceId: submitResult.invoiceId,
+              message: 'Invoice submitted and verified successfully! You can now invest in it.'
+            };
+          } else {
+            console.warn('⚠️ Fallback verification failed:', verifyResult.error);
+            return {
+              success: true,
+              hash: submitResult.hash,
+              invoiceId: submitResult.invoiceId,
+              message: 'Invoice submitted. Verification is pending - please verify manually before investing.'
+            };
+          }
+        } catch (verifyError) {
+          console.error('❌ Fallback verification error:', verifyError);
+          return {
+            success: true,
+            hash: submitResult.hash,
+            invoiceId: submitResult.invoiceId,
+            message: 'Invoice submitted. Please verify manually to enable investments.'
+          };
+        }
+      }
+    }
+    
+    return submitResult;
+  }, [submitInvoice, verifyInvoice, address, publicClient]);
 
   // Invest in Invoice Function
   const investInInvoice = useCallback(async (invoiceId: number, amount: number): Promise<TransactionResult> => {
@@ -396,7 +717,7 @@ export const useEarnX = () => {
         args: [invoiceId, parseUnits(amount.toString(), 6)],
       });
 
-      return { success: true, hash: earnxTxHash || '' };
+      return { success: true, hash: earnxTxHashString || '' };
     } catch (err: any) {
       const errorMessage = err.message || 'Investment failed';
       setError(errorMessage);
@@ -450,10 +771,11 @@ export const useEarnX = () => {
         address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
         abi: EarnXNativeSimpleABI,
         functionName: 'getProtocolStats',
+        args: [],
       }) as any;
 
       const totalInvoices = Number(stats[0]); // totalInvoices is first return value
-      console.log(`📊 Total invoices in protocol: ${totalInvoices}`);
+      debugLog(`📊 Total invoices in protocol: ${totalInvoices}`);
 
       if (totalInvoices === 0) return [];
 
@@ -470,7 +792,7 @@ export const useEarnX = () => {
         }
       }
 
-      console.log(`✅ Fetched ${invoices.length} invoices from blockchain`);
+      debugLog(`✅ Fetched ${invoices.length} invoices from blockchain`);
       return invoices;
     } catch (err: any) {
       console.error('❌ Failed to fetch all invoices:', err);
@@ -482,7 +804,7 @@ export const useEarnX = () => {
   // Get Verified Invoices (for Investment Page)
   const getVerifiedInvoices = useCallback(async () => {
     try {
-      console.log('🔍 Getting verified invoices from blockchain...');
+      debugLog('🔍 Getting verified invoices from blockchain...');
 
       // Fetch real investment opportunities from blockchain via backend API
       const response = await fetch(`${API_BASE_URL}/verification/investment-opportunities`, {
@@ -498,17 +820,23 @@ export const useEarnX = () => {
 
       const data = await response.json();
 
-      if (data.success && data.opportunities) {
-        console.log(`✅ Fetched ${data.count} investment opportunities from blockchain`);
+      if (
+        data.success &&
+        Array.isArray(data.opportunities) &&
+        data.opportunities.length > 0
+      ) {
+        debugLog(`✅ Fetched ${data.opportunities.length} investment opportunities from backend API`);
         return data.opportunities;
       } else {
         console.warn('⚠️ No investment opportunities found, falling back to contract data');
 
         // Fallback to contract data
         const allInvoices = await getAllInvoices();
-        console.log('📊 All invoices from contract:', allInvoices);
-        const verifiedInvoices = allInvoices.filter(invoice => invoice.verified && invoice.status === 1);
-        console.log('✅ Verified invoices from contract:', verifiedInvoices);
+        debugLog('📊 All invoices from contract:', allInvoices);
+        const verifiedInvoices = allInvoices.filter(
+          invoice => invoice.verified && (invoice.status === 2 || invoice.status === 1)
+        );
+        debugLog('✅ Verified invoices from contract:', verifiedInvoices);
         return verifiedInvoices;
       }
     } catch (error) {
@@ -517,8 +845,10 @@ export const useEarnX = () => {
       // Fallback to contract data on error
       try {
         const allInvoices = await getAllInvoices();
-        const verifiedInvoices = allInvoices.filter(invoice => invoice.verified && invoice.status === 1);
-        console.log('✅ Using contract fallback data:', verifiedInvoices);
+        const verifiedInvoices = allInvoices.filter(
+          invoice => invoice.verified && (invoice.status === 2 || invoice.status === 1)
+        );
+        debugLog('✅ Using contract fallback data:', verifiedInvoices);
         return verifiedInvoices;
       } catch (fallbackError) {
         console.error('❌ Fallback also failed:', fallbackError);
@@ -530,7 +860,7 @@ export const useEarnX = () => {
   // Get NFT Gallery from blockchain
   const getNFTGallery = useCallback(async () => {
     try {
-      console.log('🎨 Getting NFT gallery from blockchain...');
+      debugLog('🎨 Getting NFT gallery from blockchain...');
 
       // Fetch real NFT data from blockchain via backend API
       const response = await fetch(`${API_BASE_URL}/verification/nft-gallery`, {
@@ -547,7 +877,7 @@ export const useEarnX = () => {
       const data = await response.json();
 
       if (data.success && data.nfts) {
-        console.log(`✅ Fetched ${data.count} NFTs from blockchain gallery`);
+        debugLog(`✅ Fetched ${data.count} NFTs from blockchain gallery`);
         return data.nfts;
       } else {
         console.warn('⚠️ No NFTs found in gallery');
@@ -594,10 +924,9 @@ export const useEarnX = () => {
     }
 
     setLoading(true);
-    setError(null);
 
     try {
-      console.log(`💰 Minting ${amount} test USDC...`);
+      debugLog(`💰 Minting ${amount} test USDC...`);
 
       // Call the real MockUSDC contract
       await writeEarnX({
@@ -607,11 +936,11 @@ export const useEarnX = () => {
         args: [parseUnits(amount.toString(), 6)], // USDC has 6 decimals
       });
 
-      console.log('✅ Test USDC minted successfully!');
+      debugLog('✅ Test USDC minted successfully!');
 
       return {
         success: true,
-        hash: earnxTxHash || '',
+        hash: earnxTxHashString || '',
         message: `Successfully minted ${amount} test USDC`
       };
     } catch (err: any) {
@@ -628,12 +957,16 @@ export const useEarnX = () => {
     if (!publicClient || !address) return '0';
 
     try {
-      const balance = await publicClient.readContract({
+      const balanceRaw = await publicClient.readContract({
         address: CONTRACT_ADDRESSES.MOCK_USDC as Address,
         abi: MockUSDCABI,
         functionName: 'balanceOf',
         args: [address],
-      }) as bigint;
+      }) as unknown;
+
+      const balance = typeof balanceRaw === 'bigint'
+        ? balanceRaw
+        : BigInt(balanceRaw as string);
 
       return formatUnits(balance, 6); // USDC has 6 decimals
     } catch (err: any) {
@@ -649,24 +982,24 @@ export const useEarnX = () => {
     // Check cache first
     const now = Date.now();
     if (protocolStatsCache && (now - protocolStatsCache.timestamp) < STATS_CACHE_DURATION) {
-      console.log('Using cached protocol stats');
+      debugLog('Using cached protocol stats');
       return protocolStatsCache.data;
     }
 
     try {
-      console.log('Fetching fresh protocol stats...');
+      debugLog('Fetching fresh protocol stats...');
       const stats = await publicClient.readContract({
         address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
         abi: EarnXNativeSimpleABI,
         functionName: 'getProtocolStats',
+        args: [],
       }) as any;
 
-      console.log('Raw protocol stats:', stats);
+      debugLog('Raw protocol stats:', stats);
 
       // Calculate average APR (mock calculation for now)
       const totalInvoices = Number(stats.totalInvoices || 0);
       const totalValueLocked = Number(formatUnits(stats.totalValueLocked_ || 0n, 6));
-      const totalInvestments = Number(formatUnits(stats.totalInvestments_ || 0n, 6));
       const activeInvoices = Number(stats.activeInvoices || 0);
 
       // Mock APR calculation - in real implementation this would be based on historical returns
@@ -730,7 +1063,7 @@ export const useEarnX = () => {
   // Fetch live prices from Pyth Hermes API
   const fetchLivePricesFromPyth = useCallback(async () => {
     try {
-      console.log('Fetching live prices from Pyth Hermes API...');
+      debugLog('Fetching live prices from Pyth Hermes API...');
 
       // Pyth price feed IDs for major cryptocurrencies
       const priceIds = [
@@ -741,7 +1074,7 @@ export const useEarnX = () => {
 
       // Use the correct Pyth API endpoint format
       const url = `https://hermes.pyth.network/v2/updates/price/latest?ids[]=${priceIds.join('&ids[]=')}`;
-      console.log('Fetching from URL:', url);
+      debugLog('Fetching from URL:', url);
 
       const response = await fetch(url, {
         method: 'GET',
@@ -756,7 +1089,7 @@ export const useEarnX = () => {
       }
 
       const data = await response.json();
-      console.log('Pyth API response:', data);
+      debugLog('Pyth API response:', data);
 
       if (!data || !data.parsed) {
         throw new Error('Invalid response format from Pyth API');
@@ -771,7 +1104,7 @@ export const useEarnX = () => {
           const symbol = symbols[index];
           const price = parseFloat(feed.price.price) * Math.pow(10, feed.price.expo);
           prices[symbol] = price.toFixed(symbol === 'USDC' ? 6 : 2);
-          console.log(`${symbol}: $${prices[symbol]}`);
+          debugLog(`${symbol}: $${prices[symbol]}`);
         }
       });
 
@@ -784,7 +1117,6 @@ export const useEarnX = () => {
       };
     } catch (error) {
       console.error('Failed to fetch live prices from Pyth:', error);
-      setLivePriceError(error instanceof Error ? error.message : 'Unknown error');
       throw error;
     }
   }, []);
@@ -792,14 +1124,13 @@ export const useEarnX = () => {
   // Get Current Prices (using live Pyth Network data)
   const getPrices = useCallback(async () => {
     try {
-      console.log('Getting current prices...');
-      setLivePriceError(null);
+      debugLog('Getting current prices...');
 
       // First try to get live prices from Pyth Hermes API
       try {
         const livePriceData = await fetchLivePricesFromPyth();
         setLivePrices(livePriceData);
-        console.log('Successfully fetched live prices:', livePriceData);
+        debugLog('Successfully fetched live prices:', livePriceData);
         return livePriceData;
       } catch (pythError) {
         console.warn('Live Pyth API failed, trying contract fallback:', pythError);
@@ -808,33 +1139,63 @@ export const useEarnX = () => {
       // Try to get prices from contract
       if (publicClient) {
         try {
-          console.log('Fetching prices from Pyth contract...');
+          debugLog('Fetching prices from Pyth contract...');
 
           // Try with empty price update data first (use cached prices)
           // Use simulateContract for payable functions
-          const { result: pricesData } = await publicClient.simulateContract({
+          const { result: pricesDataRaw } = await publicClient.simulateContract({
             address: CONTRACT_ADDRESSES.PYTH_PRICE_MANAGER as Address,
             abi: EarnXPythPriceManagerABI,
             functionName: 'getLatestPrices',
             args: [[]] // Empty array for cached prices
           });
 
-          console.log('Contract prices response:', pricesData);
+          const pricesData = (pricesDataRaw ?? {}) as unknown as Record<string, unknown> & { [index: number]: unknown };
 
-          // Handle the response structure based on ABI
-          const ethPrice = pricesData.ethPrice ? (Number(pricesData.ethPrice) / 1e8).toFixed(2) : '0';
-          const btcPrice = pricesData.btcPrice ? (Number(pricesData.btcPrice) / 1e8).toFixed(2) : '0';
-          const usdcPrice = pricesData.usdcPrice ? (Number(pricesData.usdcPrice) / 1e8).toFixed(6) : '0';
-          const linkPrice = pricesData.linkPrice ? (Number(pricesData.linkPrice) / 1e8).toFixed(2) : '0';
+          debugLog('Contract prices response:', pricesData);
 
-          console.log('Processed prices:', { ethPrice, btcPrice, usdcPrice, linkPrice });
+          const normalizePrice = (value: unknown, decimals: number, precision: number) => {
+            if (value === undefined || value === null) return precision === 6 ? '0.000000' : '0.00';
+            let numeric: number;
+            if (typeof value === 'bigint') {
+              numeric = Number(value);
+            } else if (typeof value === 'number') {
+              numeric = value;
+            } else if (typeof value === 'string') {
+              numeric = Number(value);
+            } else if (Array.isArray(value) && value.length > 0) {
+              numeric = Number(value[0]);
+            } else {
+              return precision === 6 ? '0.000000' : '0.00';
+            }
+
+            if (!Number.isFinite(numeric)) {
+              return precision === 6 ? '0.000000' : '0.00';
+            }
+
+            return (numeric / decimals).toFixed(precision);
+          };
+
+          const ethPrice = normalizePrice(pricesData.ethPrice ?? pricesData[0], 1e8, 2);
+          const btcPrice = normalizePrice(pricesData.btcPrice ?? pricesData[1], 1e8, 2);
+          const usdcPrice = normalizePrice(pricesData.usdcPrice ?? pricesData[2], 1e8, 6);
+          const linkPrice = normalizePrice(pricesData.linkPrice ?? pricesData[3], 1e8, 2);
+
+          debugLog('Processed prices:', { ethPrice, btcPrice, usdcPrice, linkPrice });
+
+          const timestampValue = pricesData.timestamp ?? Date.now() / 1000;
+          const timestampNumber = typeof timestampValue === 'bigint'
+            ? Number(timestampValue)
+            : typeof timestampValue === 'number'
+              ? timestampValue
+              : Number(timestampValue);
 
           return {
             ETH: ethPrice,
             BTC: btcPrice,
             USDC: usdcPrice,
             LINK: linkPrice,
-            lastUpdated: new Date(Number(pricesData.timestamp || Date.now() / 1000) * 1000).toISOString(),
+            lastUpdated: new Date((Number.isFinite(timestampNumber) ? timestampNumber : Date.now() / 1000) * 1000).toISOString(),
             source: 'contract'
           };
         } catch (contractError) {
@@ -857,7 +1218,6 @@ export const useEarnX = () => {
 
     } catch (err: any) {
       console.error('Failed to get prices:', err);
-      setLivePriceError(err.message);
 
       // Don't set global error for price fetching issues
       console.warn('Price fetching failed, using fallback prices');
@@ -877,11 +1237,11 @@ export const useEarnX = () => {
 
   // Periodically fetch live prices (works without wallet connection)
   useEffect(() => {
-    console.log('Setting up live price fetching...');
+    debugLog('Setting up live price fetching...');
 
     // Initial fetch
     getPrices().then(prices => {
-      console.log('Initial live prices fetched:', prices);
+      debugLog('Initial live prices fetched:', prices);
     }).catch(error => {
       console.error('Failed to fetch initial prices:', error);
     });
@@ -889,37 +1249,31 @@ export const useEarnX = () => {
     // Set up interval to fetch prices every 30 seconds to avoid rate limiting
     const interval = setInterval(() => {
       getPrices().then(prices => {
-        console.log('Periodic live prices fetched:', prices);
+        debugLog('Periodic live prices fetched:', prices);
       }).catch(error => {
         console.error('Failed to fetch periodic prices:', error);
       });
     }, 30000); // Increased to 30 seconds to reduce API calls
 
     return () => {
-      console.log('Cleaning up price fetching interval');
+      debugLog('Cleaning up price fetching interval');
       clearInterval(interval);
     };
   }, [getPrices]);
 
   // Update last transaction hash when transactions complete
   useEffect(() => {
-    if (earnxTxSuccess && earnxTxHash) {
-      setLastTxHash(earnxTxHash);
+    if (earnxTxSuccess && earnxTxHashString) {
+      setLastTxHash(earnxTxHashString);
     }
-    if (priceTxSuccess && priceTxHash) {
-      setLastTxHash(priceTxHash);
-    }
-  }, [earnxTxSuccess, earnxTxHash, priceTxSuccess, priceTxHash]);
+  }, [earnxTxSuccess, earnxTxHash]);
 
   // Update error state from contract errors
   useEffect(() => {
     if (earnxError) {
       setError(earnxError.message);
     }
-    if (priceError) {
-      setError(priceError.message);
-    }
-  }, [earnxError, priceError]);
+  }, [earnxError]);
 
   // Get Transaction History
   const getTransactionHistory = useCallback(async () => {
@@ -969,7 +1323,7 @@ export const useEarnX = () => {
     isConnected,
     address,
     chainId,
-    loading: loading || earnxPending || pricePending || earnxTxLoading || priceTxLoading,
+    loading: loading || earnxPending || earnxTxLoading,
     error,
     lastTxHash,
     
@@ -990,6 +1344,7 @@ export const useEarnX = () => {
     
     // Actions
     submitInvoice,
+    submitAndVerifyInvoice,
     verifyInvoice,
     investInInvoice,
     mintTestUSDC,
@@ -1008,12 +1363,12 @@ export const useEarnX = () => {
     transactionHistory,
     
     // Utils
-    isCorrectNetwork: chainId === 296, // Hedera testnet
+    isCorrectNetwork: chainId === HEDERA_TESTNET.chainId,
     networkInfo: {
-      chainId: 296,
-      name: "Hedera Testnet",
-      rpcUrl: "https://testnet.hashio.io/api",
-      explorer: "https://hashscan.io/testnet"
+      chainId: HEDERA_TESTNET.chainId,
+      name: HEDERA_TESTNET.name,
+      rpcUrl: HEDERA_TESTNET.rpcUrl,
+      explorer: HEDERA_TESTNET.blockExplorer
     },
     
     // Transaction URLs

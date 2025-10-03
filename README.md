@@ -1,225 +1,168 @@
-# EarnX Protocol - African Trade Finance on Hedera
+# EarnX Protocol – African Trade Finance on Hedera
 
 [![Built on Hedera](https://img.shields.io/badge/Built%20on-Hedera-7E3799?style=for-the-badge)](https://hedera.com)
-[![Chainlink Oracle](https://img.shields.io/badge/Oracle-Chainlink-375BD2?style=for-the-badge)](https://chain.link)
-[![Status](https://img.shields.io/badge/Status-Live%20on%20Testnet-success?style=for-the-badge)]()
+[![Powered by Pyth](https://img.shields.io/badge/Oracle-Pyth%20Network-4A3DF3?style=for-the-badge)](https://pyth.network)
+[![Status](https://img.shields.io/badge/Status-Testnet%20Live-success?style=for-the-badge)]()
 
-## Overview
+EarnX unlocks working-capital for African exporters by tokenizing verified invoices on Hedera Hashgraph and pricing risk with live Pyth Network data. SMEs get instant liquidity, global investors access real-world yields, and every transaction is auditable, low-cost, and final within seconds.
 
-EarnX Protocol is a decentralized finance platform that tokenizes African trade receivables on Hedera Hashgraph, enabling instant liquidity for SMEs and attractive yields (8-15% APR) for DeFi investors.
+## End-to-End Flow
 
-### Key Features
-- 🌍 **African Trade Focus**: Tailored for African SME export financing
-- ⚡ **Native Hedera Integration**: Leverages HTS, HCS, and HFS for optimal performance
-- 💰 **Real Asset Backing**: All investments backed by verified trade invoices
-- 🔐 **Chainlink Oracles**: Real-time verification and price feeds
-- 📊 **Instant Settlement**: 3-5 second finality with $0.0001 transaction costs
+1. **Submit & Verify** – Exporters upload trade documents through the React portal. The NestJS verification API fingerprints each file, writes proofs to Hedera Consensus Service (HCS), and stores artifacts via Hedera File Service (HFS).
+2. **Tokenize Collateral** – Once verified, `EarnXNativeSimple.sol` mints an invoice NFT on Hedera Token Service (HTS), encoding risk scores, terms, and due dates.
+3. **Price the Opportunity** – The `EarnXPythPriceManager` contract and frontend hooks fetch live FX and commodity prices from Pyth Hermes API, with cached fallbacks on-chain for deterministic execution.
+4. **Invest & Settle** – Liquidity providers approve USDC, invest through the contract, and receive instant settlement with $0.0001 fees and 3‑5 second finality. All events are logged to HCS for compliance.
 
-## Architecture
+## Why Hedera for African Trade
 
-### Smart Contracts
-- **EarnXNativeSimple.sol** - Main protocol with native Hedera services integration
-- **Hedera Token Service (HTS)** - Native tokenization of invoices into NFTs
-- **Hedera Consensus Service (HCS)** - Immutable audit trails for compliance
-- **Hedera File Service (HFS)** - Secure document storage
+- **Predictable Fees & Speed** – Enterprise-grade throughput, sub-second consensus finality, and fixed-dollar micro-fees make hedging affordable for SMEs.
+- **Native Services** – HTS for custodial-free tokenization, HCS for audit trails, and HFS for sovereign-grade document retention eliminate bespoke infra.
+- **Regulatory-Ready** – Public, append-only messaging plus role-aware topics simplify cross-border compliance and reporting.
 
-### Tech Stack
-- **Blockchain**: Hedera Testnet (primary), Ethereum Sepolia, Polygon Mumbai
-- **Smart Contracts**: Solidity 0.8.20, Hardhat
-- **Backend**: NestJS, MongoDB Atlas, Hedera SDK
-- **Frontend**: React 18, TypeScript, Tailwind CSS, HashConnect
-- **Oracles**: Chainlink Functions, Price Feeds, VRF, Automation
+## Pyth Network Integration
 
-## Why Hedera?
+- **Live Feeds** – ETH, BTC, USDC, and commodity prices are streamed from Hermes, normalized, and displayed on the dashboard (`useEarnX.ts`).
+- **On-Chain Fallbacks** – `EarnXPythPriceManager.sol` stores cached price updates, guaranteeing deterministic pricing when APIs throttle or traders are offline.
+- **Risk Modelling** – Investors see spreads backed by institutional-grade data, enabling transparent underwriting for invoices from Lagos to Nairobi.
 
-### Performance & Cost
-- **Speed**: 10,000+ TPS with instant finality (3-5 seconds)
-- **Cost**: ~$0.0001 per transaction (vs $50+ on Ethereum)
-- **Scalability**: Enterprise-grade performance for African markets
+## Architecture Snapshot
 
-### Native Services Integration
+| Layer | Components |
+|-------|------------|
+| Smart Contracts | `EarnXNativeSimple.sol`, `EarnXPythPriceManager.sol`, HTS/HCS integrations |
+| Backend | NestJS verification API, MongoDB Atlas, Hedera SDK |
+| Frontend | React 19 + TypeScript, Tailwind, Wagmi/RainbowKit, custom hooks (`useEarnX`, `useEarnXFixed`) |
+| Tooling | Hardhat, Craco, Vercel CLI, Pyth Hermes, HashConnect |
 
-#### Hedera Token Service (HTS)
-```solidity
-// Native token creation without smart contracts
-function createInvoiceNFT(bytes memory metadata) external {
-    (int response, address tokenAddress) = HederaTokenService.createNonFungibleToken(
-        IHederaTokenService.HederaToken(
-            name: "Invoice NFT",
-            symbol: "INV",
-            treasury: address(this)
-        )
-    );
-}
-```
+Key contracts on Hedera Testnet:
 
-#### Hedera Consensus Service (HCS)
-```solidity
-// Immutable audit logging
-function logVerification(string memory documentHash) external {
-    HederaConsensusService.submitMessage(
-        verificationTopicId,
-        abi.encode(documentHash, block.timestamp, msg.sender)
-    );
-}
-```
+- Main Protocol: `0.0.6910489` ([HashScan](https://hashscan.io/testnet/contract/0.0.6910489))
+- Invoice NFT Token: `0.0.6903867`
+- Investment Token: `0.0.6903868`
+- Pyth Price Manager: `0.0.058aF11c3593ee587DB6a95b50424811d257ef30`
 
-#### Hedera File Service (HFS)
-```solidity
-// Decentralized document storage
-function storeDocument(bytes memory document) external returns (address) {
-    return HederaFileService.createFile(document, msg.sender);
-}
-```
-
-## Quick Start
-
-### Prerequisites
-- Node.js 18+
-- Hedera Testnet Account
-- MongoDB Atlas Account
-
-### Installation
+## Local Development
 
 ```bash
-# Clone repository
 git clone https://github.com/big14way/Earnxhedera.git
 cd Earnxhedera
 
-# Install dependencies
+# Root dependencies
 npm install
+
+# Frontend
 cd frontend1 && npm install
+
+# Backend API
 cd ../earnx-verification-api && npm install
 ```
 
-### Environment Setup
+Create the following environment variables before running services:
 
-Create `.env` file:
 ```env
-# Hedera Configuration
+# Hedera
 HEDERA_ACCOUNT_ID=0.0.xxxxx
 HEDERA_PRIVATE_KEY=302e020100...
 HEDERA_NETWORK=testnet
 
 # MongoDB
 MONGODB_URI=mongodb+srv://...
+
+# Verification API
+PORT=3001
+PYTH_HERMES_URL=https://hermes.pyth.network
 ```
 
-### Deploy & Run
+Start the stack:
 
 ```bash
-# Deploy contracts
+# Deploy contracts (requires configured keys)
 npm run deploy:hedera
 
-# Start backend (Terminal 1)
+# Backend
 cd earnx-verification-api
 npm run start:dev
 
-# Start frontend (Terminal 2)  
-cd frontend1
+# Frontend
+cd ../frontend1
 npm start
 ```
 
-## Live Deployment
+## Deploying the Frontend with Vercel CLI
 
-### Smart Contracts (Hedera Testnet)
-- **Main Contract**: `0.0.6910489` [View on HashScan](https://hashscan.io/testnet/contract/0.0.6910489)
-- **Invoice NFT Token**: `0.0.6903867`
-- **Investment Token**: `0.0.6903868`
+1. Install the CLI and authenticate:
+   ```bash
+   npm install -g vercel
+   vercel login
+   ```
+2. Build the production bundle:
+   ```bash
+   npm run build --prefix frontend1
+   ```
+3. From the project root, link the frontend directory and deploy:
+   ```bash
+   cd frontend1
+   vercel link --project earnx-frontend
+   vercel env pull
+   vercel deploy --prebuilt
+   ```
+4. Promote once validated:
+   ```bash
+   vercel deploy --prod
+   ```
 
-### HCS Topics
-- **Verification Topic**: `0.0.6841731`
-- **Audit Trail Topic**: `0.0.6841730`
-- **Investment Topic**: `0.0.6841732`
+> Keep Hedera keys, MongoDB URIs, and API secrets in Vercel environment variables—never commit them to the repository.
 
-### API Endpoints
-- Production: `https://earnx-verification-api.onrender.com`
-- Health Check: `/api/v1/hedera/health`
+## Security Checklist
 
-## API Documentation
-
-### Hedera Integration
-```typescript
-// Create invoice NFT
-POST /api/v1/hedera/create-nft
-{
-  "invoiceId": "INV-2024-001",
-  "amount": "50000",
-  "exporter": "Kenya Coffee Co",
-  "maturityDate": "2024-12-31"
-}
-
-// Submit to HCS for verification
-POST /api/v1/hedera/submit-message
-{
-  "topicId": "0.0.6841731",
-  "message": "Document verification data"
-}
-```
-
-### Investment Flow
-```typescript
-// Get investment opportunities
-GET /api/v1/investments/opportunities
-
-// Make investment
-POST /api/v1/investments/invest
-{
-  "invoiceId": "INV-2024-001",
-  "amount": "1000",
-  "accountId": "0.0.xxxxx"
-}
-```
+- Remove debug logging before production releases (`useEarnX`, `SubmitInvoice`, contract scripts).
+- Validate document MIME types and enforce 10 MB limits server-side and client-side.
+- Require wallet signature for every investment; confirmations wait for finality in `useEarnXFixed`.
+- Monitor Pyth Hermes rate limits and fall back to on-chain cache when unavailable.
+- Rotate API and Hedera credentials via environment variables only.
 
 ## Testing
 
-All tests passing (14/14) ✅
-
 ```bash
-# Run contract tests
+# Contract tests
 npm test
 
-# Run specific test
-npx hardhat test test/EarnXNativeSimple.HCS.test.js
+# Frontend lint + build
+npm run build --prefix frontend1
+
+# API tests
+cd earnx-verification-api
+npm run test
 ```
 
-## Project Structure
+## Repository Layout
 
 ```
 .
-├── contracts/              # Smart contracts
+├── contracts/
 │   ├── EarnXNativeSimple.sol
+│   ├── EarnXPythPriceManager.sol
 │   └── interfaces/
-├── frontend1/              # React frontend
-│   ├── src/
-│   │   ├── components/
-│   │   ├── services/
-│   │   └── hooks/
-├── earnx-verification-api/ # NestJS backend
-│   ├── src/
-│   │   ├── hedera/
-│   │   ├── verification/
-│   │   └── analytics/
-└── test/                   # Contract tests
+├── frontend1/
+│   └── src/
+│       ├── components/
+│       ├── hooks/
+│       └── services/
+├── earnx-verification-api/
+│   └── src/
+│       ├── hedera/
+│       ├── verification/
+│       └── analytics/
+└── scripts/ & test/
 ```
 
 ## Contributing
 
 1. Fork the repository
-2. Create feature branch (`git checkout -b feature/amazing`)
-3. Commit changes (`git commit -m 'Add amazing feature'`)
-4. Push to branch (`git push origin feature/amazing`)
-5. Open Pull Request
-
-## License
-
-MIT License - see [LICENSE](LICENSE) file
-
-## Contact
-
-- GitHub: [@big14way](https://github.com/big14way)
-- Repository: [Earnxhedera](https://github.com/big14way/Earnxhedera)
+2. Create a feature branch `git checkout -b feature/my-update`
+3. Commit with context
+4. Push and open a PR against `main`
 
 ---
 
-**Built with ❤️ for African Trade Finance on Hedera Hashgraph**
+Built with purpose for the founders, farmers, and financiers closing Africa’s $81B trade finance gap.
