@@ -4,8 +4,11 @@ import { useState, useEffect, useCallback } from 'react';
 import { useAccount, usePublicClient, useWalletClient } from 'wagmi';
 import { parseUnits, formatUnits, Address, parseAbiItem, decodeEventLog } from 'viem';
 import { CONTRACT_ADDRESSES } from '../config/constants';
-import EarnXNativeSimpleABI from '../abis/EarnXNativeSimple.json';
-import MockUSDCABI from '../abis/MockUSDC.json';
+import EarnXNativeSimple from '../abis/EarnXNativeSimple.json';
+import MockUSDC from '../abis/MockUSDC.json';
+
+const EarnXNativeSimpleABI = EarnXNativeSimple as any;
+const MockUSDCABI = MockUSDC as any;
 
 const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:3001/api/v1';
 
@@ -77,15 +80,15 @@ export function useEarnXFixed() {
 
     try {
       console.log('💰 Fetching USDC balance for:', address);
-      
+
       const balance = await publicClient.readContract({
         address: CONTRACT_ADDRESSES.MOCK_USDC as Address,
         abi: MockUSDCABI,
         functionName: 'balanceOf',
         args: [address],
-      }) as bigint;
+      });
 
-      const formattedBalance = formatUnits(balance, 6);
+      const formattedBalance = formatUnits(balance as unknown as bigint, 6);
       console.log('✅ USDC Balance:', formattedBalance);
       
       setUsdcBalance(formattedBalance);
@@ -501,10 +504,11 @@ export function useEarnXFixed() {
           address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
           abi: EarnXNativeSimpleABI,
           functionName: 'invoiceCounter',
-        }) as bigint;
+          args: [],
+        });
 
         const enriched: any[] = [];
-        const totalCount = Number(totalInvoices);
+        const totalCount = Number(totalInvoices as unknown as bigint);
 
         for (let i = 1; i <= totalCount; i++) {
           try {
@@ -619,10 +623,11 @@ export function useEarnXFixed() {
         address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
         abi: EarnXNativeSimpleABI,
         functionName: 'invoiceCounter',
-      }) as bigint;
+        args: [],
+      });
 
       const verifiedInvoices = [];
-      const totalCount = Number(totalInvoices);
+      const totalCount = Number(totalInvoices as unknown as bigint);
       console.log(`📈 Total invoices in contract: ${totalCount}`);
 
       for (let i = 1; i <= totalCount; i++) {

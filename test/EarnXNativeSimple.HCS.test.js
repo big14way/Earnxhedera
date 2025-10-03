@@ -19,6 +19,10 @@ describe("EarnXNativeSimple with HCS Integration", function () {
         [owner, supplier, validator1, validator2, validator3, investor] = await ethers.getSigners();
 
         // Deploy mock contracts
+        const MockHTS = await ethers.getContractFactory("MockHederaTokenService");
+        const mockHTS = await MockHTS.deploy();
+        await mockHTS.waitForDeployment();
+
         const MockHCS = await ethers.getContractFactory("MockHederaConsensusService");
         mockHCS = await MockHCS.deploy();
         await mockHCS.waitForDeployment();
@@ -43,6 +47,7 @@ describe("EarnXNativeSimple with HCS Integration", function () {
         // Deploy EarnX Protocol with HCS integration
         const EarnXNativeSimple = await ethers.getContractFactory("EarnXNativeSimple");
         earnxProtocol = await EarnXNativeSimple.deploy(
+            await mockHTS.getAddress(),
             await mockHCS.getAddress(),
             await mockHFS.getAddress(),
             await mockUSDC.getAddress(),
