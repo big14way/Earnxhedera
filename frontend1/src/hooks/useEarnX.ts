@@ -16,13 +16,13 @@ import { pythService, FormattedPrice } from '../services/pythService';
 const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || 'http://localhost:3002/api/v1';
 
 // Import ABIs
-import EarnXNativeSimple from '../abis/EarnXNativeSimple.json';
-import EarnXPythPriceManager from '../abis/EarnXPythPriceManager.json';
-import MockUSDC from '../abis/MockUSDC.json';
+import EarnXNativeSimpleArtifact from '../abis/EarnXNativeSimple.json';
+import EarnXPythPriceManagerArtifact from '../abis/EarnXPythPriceManager.json';
+import MockUSDCArtifact from '../abis/MockUSDC.json';
 
-const EarnXNativeSimpleABI = EarnXNativeSimple as any;
-const EarnXPythPriceManagerABI = EarnXPythPriceManager as any;
-const MockUSDCABI = MockUSDC as any;
+const EarnXNativeSimpleABI = (EarnXNativeSimpleArtifact as any).abi;
+const EarnXPythPriceManagerABI = (EarnXPythPriceManagerArtifact as any).abi;
+const MockUSDCABI = (MockUSDCArtifact as any).abi;
 
 const debugLog = (...args: unknown[]) => {
   if (process.env.REACT_APP_DEBUG === 'true') {
@@ -134,8 +134,18 @@ export const useEarnX = () => {
 
         setLastPriceUpdate(Date.now());
       } catch (error) {
-        console.error('Failed to fetch Pyth prices:', error);
-        setPricesError(error instanceof Error ? error.message : 'Failed to fetch prices');
+        console.warn('⚠️ Failed to fetch Pyth prices (non-critical):', error);
+        // Set default fallback prices - don't let Pyth errors block the app
+        const fallbackPrices: FormattedPrice[] = [
+          { symbol: 'ETH/USD', price: 3000, confidence: 10, publishTime: Date.now() / 1000, isStale: true },
+          { symbol: 'USDC/USD', price: 1, confidence: 0.001, publishTime: Date.now() / 1000, isStale: true },
+          { symbol: 'BTC/USD', price: 60000, confidence: 100, publishTime: Date.now() / 1000, isStale: true },
+          { symbol: 'LINK/USD', price: 15, confidence: 0.5, publishTime: Date.now() / 1000, isStale: true }
+        ];
+        setPythPrices(fallbackPrices);
+        setPricesError('Using fallback prices - Pyth API unavailable');
+        // Don't throw - this is not critical for core functionality
+        debugLog('Using fallback prices due to Pyth API error');
       }
     };
 
@@ -766,18 +776,50 @@ export const useEarnX = () => {
     if (!publicClient) return [];
 
     try {
-      // First get the total number of invoices
-      const stats = await publicClient.readContract({
-        address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
-        abi: EarnXNativeSimpleABI,
-        functionName: 'getProtocolStats',
-        args: [],
-      }) as any;
+      debugLog('📊 Fetching invoices from contract...');
 
-      const totalInvoices = Number(stats[0]); // totalInvoices is first return value
-      debugLog(`📊 Total invoices in protocol: ${totalInvoices}`);
+      // Try to get invoiceCounter directly first (more reliable)
+      let totalInvoices = 0;
 
-      if (totalInvoices === 0) return [];
+      try {
+        const counter = await publicClient.readContract({
+          address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
+          abi: EarnXNativeSimpleABI,
+          functionName: 'invoiceCounter',
+          args: [],
+        }) as unknown;
+
+        totalInvoices = Number(counter as bigint);
+        debugLog(`📊 Invoice counter: ${totalInvoices}`);
+      } catch (counterErr) {
+        console.warn('⚠️ Failed to read invoiceCounter directly, trying getProtocolStats:', counterErr);
+
+        // Fallback to getProtocolStats
+        try {
+          const stats = await publicClient.readContract({
+            address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
+            abi: EarnXNativeSimpleABI,
+            functionName: 'getProtocolStats',
+            args: [],
+          }) as any;
+
+          if (stats && Array.isArray(stats)) {
+            totalInvoices = Number(stats[0] || 0);
+          } else if (stats && typeof stats === 'object') {
+            totalInvoices = Number(stats.totalInvoices || 0);
+          }
+
+          debugLog(`📊 Total invoices from stats: ${totalInvoices}`);
+        } catch (statsErr) {
+          console.error('❌ Failed to get protocol stats:', statsErr);
+          return [];
+        }
+      }
+
+      if (totalInvoices === 0) {
+        debugLog('ℹ️ No invoices in contract yet');
+        return [];
+      }
 
       // Fetch all invoices
       const invoices = [];
@@ -997,10 +1039,22 @@ export const useEarnX = () => {
 
       debugLog('Raw protocol stats:', stats);
 
-      // Calculate average APR (mock calculation for now)
-      const totalInvoices = Number(stats.totalInvoices || 0);
-      const totalValueLocked = Number(formatUnits(stats.totalValueLocked_ || 0n, 6));
-      const activeInvoices = Number(stats.activeInvoices || 0);
+      let totalInvoices = 0;
+      let totalValueLocked = 0;
+      let activeInvoices = 0;
+
+      // Handle different return formats (tuple array vs object)
+      if (stats) {
+        if (Array.isArray(stats)) {
+          totalInvoices = Number(stats[0] || 0);
+          totalValueLocked = Number(formatUnits(stats[1] || 0n, 6));
+          activeInvoices = Number(stats[3] || 0);
+        } else if (typeof stats === 'object') {
+          totalInvoices = Number(stats.totalInvoices || stats[0] || 0);
+          totalValueLocked = Number(formatUnits(stats.totalValueLocked_ || stats[1] || 0n, 6));
+          activeInvoices = Number(stats.activeInvoices || stats[3] || 0);
+        }
+      }
 
       // Mock APR calculation - in real implementation this would be based on historical returns
       const averageAPR = totalInvoices > 0 ? 12.5 : 0; // 12.5% average APR
@@ -1015,11 +1069,19 @@ export const useEarnX = () => {
       // Cache the result
       setProtocolStatsCache({ data: result, timestamp: now });
 
+      debugLog('✅ Protocol stats:', result);
       return result;
     } catch (err: any) {
-      console.error('Error fetching protocol stats:', err);
-      setError(err.message);
-      return null;
+      console.error('❌ Error fetching protocol stats:', err);
+      // Return default values instead of null to prevent crashes
+      const defaultResult = {
+        totalInvoices: 0,
+        totalVolume: 0,
+        averageAPR: 0,
+        activeInvestors: 0
+      };
+      setProtocolStatsCache({ data: defaultResult, timestamp: now });
+      return defaultResult;
     }
   }, [publicClient, protocolStatsCache]);
 

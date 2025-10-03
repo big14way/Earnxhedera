@@ -19,9 +19,13 @@ interface InvestmentOpportunity {
   riskScore: number;
   expectedReturn: string;
   status: 'active' | 'funded' | 'completed';
+  verified?: boolean;
+  verificationStatus?: string;
   nftTokenId?: string;
   nftSerialNumber?: string;
   hashScanUrl?: string;
+  supplier?: string;
+  buyer?: string;
 }
 
 type StatusMessage = {
@@ -39,7 +43,8 @@ export default function InvestPage() {
     lastTxHash,
     lastTxUrl,
     isCorrectNetwork,
-    networkInfo
+    networkInfo,
+    verifyInvoice: verifyInvoiceFromEarnX
   } = useEarnX();
 
   const {
@@ -65,9 +70,15 @@ export default function InvestPage() {
 
   // Handle USDC minting
   const handleMintUSDC = async (amount: number = 10000) => {
+    console.log(`🎯 Mint USDC button clicked - Amount: ${amount}`);
     setIsMintingUSDC(true);
+    setStatusMessage({ type: 'info', message: 'Preparing to mint USDC...' });
+
     try {
+      console.log('💰 Calling mintTestUSDC...');
       const result = await mintTestUSDC(amount);
+      console.log('📊 Result:', result);
+
       if (result.success) {
         setStatusMessage({
           type: 'success',
@@ -77,20 +88,20 @@ export default function InvestPage() {
         });
         await refreshUSDCBalance();
       } else {
+        console.error('❌ Mint failed:', result.error);
         setStatusMessage({
           type: 'error',
           message: result.error || 'Failed to mint USDC',
-          hash: undefined,
-          explorerUrl: undefined,
         });
       }
     } catch (error: any) {
-      setStatusMessage({
-        type: 'error',
-        message: error.message || 'Failed to mint USDC',
-        hash: undefined,
-        explorerUrl: undefined,
-      });
+      console.error('❌ Mint error:', error);
+      let msg = 'Failed to mint USDC. ';
+      if (error?.message?.includes('undefined')) msg += 'Page loading error - refresh and try again.';
+      else if (error?.message?.includes('rejected')) msg += 'Transaction rejected.';
+      else msg += (error?.message || 'Unknown error.');
+
+      setStatusMessage({ type: 'error', message: msg });
     } finally {
       setIsMintingUSDC(false);
     }
@@ -108,26 +119,29 @@ export default function InvestPage() {
           return true;
         }
 
-        if (invoiceData.verified === false) {
-          return false;
-        }
-
+        // Accept invoices that are pending verification (status 1) OR verified (status 2)
         const rawStatus = invoiceData.status ?? invoiceData.verificationStatus ?? invoiceData.state;
         if (typeof rawStatus === 'number') {
+          // Status 0 = PENDING, 1 = HCS_VERIFICATION_REQUESTED, 2 = VERIFIED
           return rawStatus === 1 || rawStatus === 2;
         }
 
         if (typeof rawStatus === 'string') {
           const normalizedStatus = rawStatus.toUpperCase();
-          const inactiveStatuses = new Set(['PENDING', 'REJECTED', 'PAID', 'COMPLETED', 'CLOSED', 'DEFAULTED']);
+          const inactiveStatuses = new Set(['REJECTED', 'PAID', 'COMPLETED', 'CLOSED', 'DEFAULTED']);
           if (inactiveStatuses.has(normalizedStatus)) {
             return false;
           }
 
-          const activeStatuses = new Set(['VERIFIED', 'ACTIVE', 'FUNDING', 'AVAILABLE', 'OPEN']);
+          const activeStatuses = new Set(['PENDING_VERIFICATION', 'VERIFIED', 'ACTIVE', 'FUNDING', 'AVAILABLE', 'OPEN', 'HCS_VERIFICATION_REQUESTED']);
           if (activeStatuses.has(normalizedStatus)) {
             return true;
           }
+        }
+
+        // If verified flag exists, check it
+        if ('verified' in invoiceData) {
+          return invoiceData.verified === true || invoiceData.verificationStatus === 'PENDING_VERIFICATION';
         }
 
         return true;
@@ -168,35 +182,49 @@ export default function InvestPage() {
       }
 
       try {
+        console.log('🔗 Fetching invoices from contract...');
         const contractInvoices = await getVerifiedInvoices();
-        for (const invoice of contractInvoices) {
-          const invoiceData = invoice as any;
-          const id = Number(invoice.invoiceId || invoice.id);
-          if (!id || isNaN(id)) {
-            continue;
-          }
+        console.log(`📄 Received ${contractInvoices?.length || 0} invoices from contract`);
 
-          if (!isEligibleOpportunity(invoiceData)) {
-            continue;
-          }
+        if (contractInvoices && Array.isArray(contractInvoices)) {
+          for (const invoice of contractInvoices) {
+            if (!invoice) continue;
 
-          consolidated.push({
-            id,
-            amount: invoice.amount,
-            commodity: invoice.commodity,
-            supplierCountry: invoice.supplierCountry,
-            buyerCountry: invoice.buyerCountry,
-            dueDate: invoice.dueDate ? (typeof invoice.dueDate === 'string' ? invoice.dueDate.split('T')[0] : new Date(invoice.dueDate).toISOString().split('T')[0]) : new Date().toISOString().split('T')[0],
-            riskScore: invoice.aprBasisPoints ? invoice.aprBasisPoints / 100 : 12,
-            expectedReturn: invoice.aprBasisPoints ? (invoice.aprBasisPoints / 100).toFixed(1) : '12.0',
-            status: 'active',
-            nftTokenId: invoiceData?.nftTokenId ? String(invoiceData.nftTokenId) : undefined,
-            nftSerialNumber: invoiceData?.nftSerialNumber ? String(invoiceData.nftSerialNumber) : undefined,
-            hashScanUrl: invoiceData?.hashScanUrl,
-          });
+            const invoiceData = invoice as any;
+            const id = Number(invoice.invoiceId || invoice.id);
+            if (!id || isNaN(id)) {
+              continue;
+            }
+
+            if (!isEligibleOpportunity(invoiceData)) {
+              continue;
+            }
+
+            consolidated.push({
+              id,
+              amount: invoice.amount,
+              commodity: invoice.commodity,
+              supplierCountry: invoice.supplierCountry,
+              buyerCountry: invoice.buyerCountry,
+              dueDate: invoice.dueDate ? (typeof invoice.dueDate === 'string' ? invoice.dueDate.split('T')[0] : new Date(invoice.dueDate).toISOString().split('T')[0]) : new Date().toISOString().split('T')[0],
+              riskScore: invoice.aprBasisPoints ? invoice.aprBasisPoints / 100 : 12,
+              expectedReturn: invoice.aprBasisPoints ? (invoice.aprBasisPoints / 100).toFixed(1) : '12.0',
+              status: 'active',
+              verified: invoiceData?.verified,
+              verificationStatus: invoiceData?.verificationStatus,
+              nftTokenId: invoiceData?.nftTokenId ? String(invoiceData.nftTokenId) : undefined,
+              nftSerialNumber: invoiceData?.nftSerialNumber ? String(invoiceData.nftSerialNumber) : undefined,
+              hashScanUrl: invoiceData?.hashScanUrl,
+              supplier: invoiceData?.supplier,
+              buyer: invoiceData?.buyer,
+            });
+          }
         }
-      } catch (contractError) {
+        console.log(`✅ Added ${consolidated.length} total opportunities (API + Contract)`);
+      } catch (contractError: any) {
         console.error('❌ Contract invoice fetch failed:', contractError);
+        console.error('Error details:', contractError?.message || contractError);
+        // Continue execution - don't let contract errors block the page
       }
 
       const unique = new Map<number, InvestmentOpportunity>();
@@ -716,13 +744,18 @@ export default function InvestPage() {
               <div key={opportunity.id} className="border border-gray-200 rounded-xl p-6 hover:shadow-lg transition-shadow">
                 <div className="flex items-center justify-between mb-4">
                   <h3 className="text-lg font-semibold text-gray-800">Invoice #{opportunity.id}</h3>
-                  <span className={`px-2 py-1 rounded-full text-xs font-medium ${
-                    opportunity.status === 'active' 
-                      ? 'bg-green-100 text-green-800'
-                      : 'bg-gray-100 text-gray-800'
-                  }`}>
-                    {opportunity.status}
-                  </span>
+                  <div className="flex flex-col items-end gap-1">
+                    <span className={`px-2 py-1 rounded-full text-xs font-medium ${
+                      opportunity.verified
+                        ? 'bg-green-100 text-green-800'
+                        : 'bg-yellow-100 text-yellow-800'
+                    }`}>
+                      {opportunity.verified ? '✓ Verified' : '⏳ Pending Verification'}
+                    </span>
+                    {opportunity.nftTokenId && (
+                      <span className="text-xs text-gray-500">NFT #{opportunity.nftTokenId}</span>
+                    )}
+                  </div>
                 </div>
 
                 <div className="space-y-3 mb-4">
@@ -789,13 +822,45 @@ export default function InvestPage() {
                     </div>
                   </div>
                 ) : (
-                  <button
-                    onClick={() => setSelectedInvoice(opportunity.id)}
-                    className="w-full bg-gradient-to-r from-blue-600 to-green-600 text-white py-2 px-4 rounded-lg hover:from-blue-700 hover:to-green-700 transition-all flex items-center justify-center space-x-2"
-                  >
-                    <Users className="w-4 h-4" />
-                    <span>Invest Now</span>
-                  </button>
+                  <div className="space-y-2">
+                    {!opportunity.verified && (
+                      <button
+                        onClick={async () => {
+                          try {
+                            setStatusMessage({ type: 'info', message: 'Verifying invoice...' });
+                            const buyerAddr = opportunity.buyer || address || '0x0000000000000000000000000000000000000000';
+                            const result = await verifyInvoiceFromEarnX(opportunity.id, buyerAddr);
+                            if (result.success) {
+                              setStatusMessage({ type: 'success', message: `Invoice #${opportunity.id} verified successfully!` });
+                              await loadInvestmentOpportunities();
+                            } else {
+                              setStatusMessage({ type: 'error', message: result.error || 'Verification failed' });
+                            }
+                          } catch (err: any) {
+                            setStatusMessage({ type: 'error', message: err.message || 'Verification failed' });
+                          }
+                        }}
+                        className="w-full bg-gradient-to-r from-orange-600 to-yellow-600 text-white py-2 px-4 rounded-lg hover:from-orange-700 hover:to-yellow-700 transition-all flex items-center justify-center space-x-2"
+                      >
+                        <CheckCircle className="w-4 h-4" />
+                        <span>Verify Invoice (Admin)</span>
+                      </button>
+                    )}
+                    {opportunity.verified && (
+                      <button
+                        onClick={() => setSelectedInvoice(opportunity.id)}
+                        className="w-full bg-gradient-to-r from-blue-600 to-green-600 text-white py-2 px-4 rounded-lg hover:from-blue-700 hover:to-green-700 transition-all flex items-center justify-center space-x-2"
+                      >
+                        <Users className="w-4 h-4" />
+                        <span>Invest Now</span>
+                      </button>
+                    )}
+                    {!opportunity.verified && (
+                      <p className="text-xs text-center text-gray-500">
+                        📝 Invoice awaiting admin verification before investments can be made
+                      </p>
+                    )}
+                  </div>
                 )}
               </div>
             ))}
