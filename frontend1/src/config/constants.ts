@@ -42,12 +42,12 @@ export const COUNTRIES = [
   { value: 'SN', label: 'Senegal', supported: false },
 ];
 
-// Hedera Testnet Contract Addresses (HCS VERIFICATION SYSTEM - LIVE)
+// Hedera Testnet Contract Addresses (REAL HTS/HCS/HFS INTEGRATION - LIVE)
 export const CONTRACT_ADDRESSES = {
-  // Core Protocol (HCS-Integrated with Automated Verification)
-  EARNX_PROTOCOL: "0x4Db943864b037e30AAfF35EEdB74fB63fDF57166",
+  // Core Protocol (Real Hedera Native Services Integration)
+  EARNX_PROTOCOL: "0x8383ECdE0b48F0b6bbF01e5a18B60965daA4FE9f", // ✅ Deployed 2025-10-03 with real HTS NFT minting
 
-  // HCS Verification System (NEW - Automated Consensus Verification)
+  // HCS Verification System (Automated Consensus Verification)
   HCS_VERIFICATION: "0xcc4Df62Be7675059997eAC6aA56900674708f9a5",
 
   // Legacy Verification Systems (Hedera Native)

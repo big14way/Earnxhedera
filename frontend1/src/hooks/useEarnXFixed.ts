@@ -4,8 +4,90 @@ import { useState, useEffect, useCallback } from 'react';
 import { useAccount, usePublicClient, useWalletClient } from 'wagmi';
 import { parseUnits, formatUnits, Address, parseAbiItem, decodeEventLog } from 'viem';
 import { CONTRACT_ADDRESSES } from '../config/constants';
-import EarnXNativeSimpleABI from '../abis/EarnXNativeSimple.json';
-import MockUSDCABI from '../abis/MockUSDC.json';
+import { TransactionStorage } from '../utils/transactionStorage';
+import { parseHederaNFT, fetchNFTMetadataFromMirror } from '../utils/nftMetadata';
+import { fetchInvestmentEvents } from '../utils/hederaEventFetcher';
+import EarnXNativeSimpleArtifact from '../abis/EarnXNativeSimple.json';
+import MockUSDCArtifact from '../abis/MockUSDC.json';
+
+// Minimal hardcoded ABI as fallback if JSON import fails
+const MOCK_USDC_FALLBACK_ABI: any[] = [
+  {
+    "inputs": [{"internalType": "uint256", "name": "amount", "type": "uint256"}],
+    "name": "mintToSelf",
+    "outputs": [],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [{"internalType": "address", "name": "account", "type": "address"}],
+    "name": "balanceOf",
+    "outputs": [{"internalType": "uint256", "name": "", "type": "uint256"}],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {"internalType": "address", "name": "spender", "type": "address"},
+      {"internalType": "uint256", "name": "amount", "type": "uint256"}
+    ],
+    "name": "approve",
+    "outputs": [{"internalType": "bool", "name": "", "type": "bool"}],
+    "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "decimals",
+    "outputs": [{"internalType": "uint8", "name": "", "type": "uint8"}],
+    "stateMutability": "view",
+    "type": "function"
+  }
+];
+
+// Validate and select the best ABI to use
+const validateABI = (abi: any, contractName: string) => {
+  console.log(`🔍 Validating ${contractName} ABI...`);
+
+  if (!abi || !Array.isArray(abi)) {
+    console.error(`❌ ${contractName} ABI is not an array:`, typeof abi, abi);
+    return null;
+  }
+
+  if (abi.length === 0) {
+    console.error(`❌ ${contractName} ABI is empty`);
+    return null;
+  }
+
+  // Check if ABI has the required functions
+  const functionNames = abi
+    .filter((item: any) => item.type === 'function')
+    .map((item: any) => item.name);
+
+  console.log(`📋 ${contractName} ABI has ${abi.length} entries, ${functionNames.length} functions:`, functionNames.slice(0, 5));
+
+  return abi;
+};
+
+const EarnXNativeSimpleABI = (EarnXNativeSimpleArtifact as any).abi || (EarnXNativeSimpleArtifact as any);
+const MockUSDABIRaw = (MockUSDCArtifact as any).abi || (MockUSDCArtifact as any);
+
+// Validate the imported ABI
+const MockUSDABIValidated = validateABI(MockUSDABIRaw, 'MockUSDC');
+
+// Use validated ABI or fallback
+const MockUSDCABI = MockUSDABIValidated || MOCK_USDC_FALLBACK_ABI;
+
+// Check for mintToSelf function
+const hasMintToSelf = Array.isArray(MockUSDCABI) && MockUSDCABI.some((item: any) =>
+  item.type === 'function' && item.name === 'mintToSelf'
+);
+
+if (!hasMintToSelf) {
+  console.error('⚠️ MockUSDC ABI missing mintToSelf function! Using fallback ABI.');
+}
+
+console.log(`✅ Using MockUSDC ABI with ${Array.isArray(MockUSDCABI) ? MockUSDCABI.length : 0} entries, mintToSelf present: ${hasMintToSelf}`);
 
 const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:3001/api/v1';
 
@@ -77,15 +159,15 @@ export function useEarnXFixed() {
 
     try {
       console.log('💰 Fetching USDC balance for:', address);
-      
+
       const balance = await publicClient.readContract({
         address: CONTRACT_ADDRESSES.MOCK_USDC as Address,
         abi: MockUSDCABI,
         functionName: 'balanceOf',
         args: [address],
-      }) as bigint;
+      });
 
-      const formattedBalance = formatUnits(balance, 6);
+      const formattedBalance = formatUnits(balance as unknown as bigint, 6);
       console.log('✅ USDC Balance:', formattedBalance);
       
       setUsdcBalance(formattedBalance);
@@ -104,50 +186,96 @@ export function useEarnXFixed() {
     }
 
     try {
-      const logs = await publicClient.getLogs({
-        address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
-        event: INVESTMENT_EVENT,
-        args: { investor: address },
-        fromBlock: 0n,
-        toBlock: 'latest',
-      });
+      console.log('📜 Fetching transaction history from blockchain...');
 
-      const entriesPromises = logs.map(async (log: any) => {
-        if (!log?.transactionHash) {
-          return null;
-        }
+      // First, load from localStorage (instant display)
+      const storedTransactions = TransactionStorage.getTransactions(address);
+      if (storedTransactions.length > 0) {
+        console.log(`💾 Loaded ${storedTransactions.length} transactions from localStorage`);
+        const converted = storedTransactions
+          .filter(tx => tx.type === 'investment' && tx.status === 'confirmed')
+          .map(tx => ({
+            invoiceId: tx.invoiceId,
+            amount: tx.amount,
+            expectedReturn: tx.expectedReturn,
+            hash: tx.hash as `0x${string}`,
+            blockNumber: BigInt(tx.blockNumber || '0'),
+            timestamp: Math.floor(tx.timestamp / 1000),
+            auditTrailId: tx.auditTrailId,
+          }));
+        mergeTransactionHistoryEntries(converted);
+      }
 
-        const blockNumber = log.blockNumber ?? 0n;
-        let timestamp: number | undefined;
+      // Check if we need to refresh from blockchain
+      if (!TransactionStorage.isCacheStale(address)) {
+        console.log('✅ Using cached transaction history (fresh)');
+        return storedTransactions.map(tx => ({
+          invoiceId: tx.invoiceId,
+          amount: tx.amount,
+          expectedReturn: tx.expectedReturn,
+          hash: tx.hash as `0x${string}`,
+          blockNumber: BigInt(tx.blockNumber || '0'),
+          timestamp: Math.floor(tx.timestamp / 1000),
+          auditTrailId: tx.auditTrailId,
+        }));
+      }
 
-        try {
-          const block = await publicClient.getBlock({ blockNumber });
-          timestamp = Number(block.timestamp);
-        } catch (blockErr) {
-          console.warn('⚠️ Unable to fetch block for transaction history:', blockErr);
-        }
+      // Fetch from blockchain using Hedera-specific method
+      console.log('🔄 Fetching fresh transaction history from Hedera...');
 
-        const amountValue = (log.args?.amount ?? 0n) as bigint;
-        const expectedReturnValue = (log.args?.expectedReturn ?? 0n) as bigint;
+      const hederaEvents = await fetchInvestmentEvents(
+        publicClient,
+        CONTRACT_ADDRESSES.EARNX_PROTOCOL,
+        address
+      );
 
-        return {
-          invoiceId: Number((log.args?.invoiceId ?? 0n) as bigint),
-          amount: formatUnits(amountValue, 6),
-          expectedReturn: formatUnits(expectedReturnValue, 6),
-          hash: log.transactionHash as `0x${string}`,
-          blockNumber,
-          timestamp,
-          auditTrailId: log.args?.auditTrailId ? String(log.args.auditTrailId) : undefined,
-        } as TransactionHistoryEntry;
-      });
+      console.log(`📦 Received ${hederaEvents.length} events from Hedera`);
 
-      const entries = (await Promise.all(entriesPromises)).filter(Boolean) as TransactionHistoryEntry[];
+      const entries: TransactionHistoryEntry[] = hederaEvents.map(event => ({
+        invoiceId: event.invoiceId,
+        amount: formatUnits(event.amount, 6),
+        expectedReturn: formatUnits(event.expectedReturn, 6),
+        hash: event.transactionHash as `0x${string}`,
+        blockNumber: BigInt(event.blockNumber),
+        timestamp: event.timestamp,
+        auditTrailId: event.auditTrailId,
+      }));
+
+      // Merge blockchain data with stored data and save to localStorage
+      const blockchainData = entries.map(e => ({
+        hash: e.hash,
+        invoiceId: e.invoiceId,
+        amount: e.amount,
+        expectedReturn: e.expectedReturn,
+        blockNumber: e.blockNumber.toString(),
+        timestamp: e.timestamp,
+        auditTrailId: e.auditTrailId,
+      }));
+
+      const merged = TransactionStorage.mergeTransactions(address, blockchainData);
+      console.log(`✅ Merged ${merged.length} transactions and saved to localStorage`);
 
       entries.sort((a, b) => Number(b.blockNumber - a.blockNumber));
       mergeTransactionHistoryEntries(entries);
       return entries;
     } catch (err) {
       console.error('❌ Failed to fetch transaction history:', err);
+
+      // On error, still return cached data if available
+      const cached = TransactionStorage.getTransactions(address);
+      if (cached.length > 0) {
+        console.log('⚠️ Using cached data due to fetch error');
+        return cached.map(tx => ({
+          invoiceId: tx.invoiceId,
+          amount: tx.amount,
+          expectedReturn: tx.expectedReturn,
+          hash: tx.hash as `0x${string}`,
+          blockNumber: BigInt(tx.blockNumber || '0'),
+          timestamp: Math.floor(tx.timestamp / 1000),
+          auditTrailId: tx.auditTrailId,
+        }));
+      }
+
       setTransactionHistory([]);
       return [];
     }
@@ -164,8 +292,24 @@ export function useEarnXFixed() {
 
     try {
       console.log(`💰 Minting ${amount} test USDC...`);
+      console.log(`📝 Contract address: ${CONTRACT_ADDRESSES.MOCK_USDC}`);
+      console.log(`📝 Using ABI with ${MockUSDCABI.length} entries`);
+      console.log(`📝 Wallet address: ${address}`);
+
+      // Verify ABI has mintToSelf
+      const mintFunc = (MockUSDCABI as any[]).find((item: any) =>
+        item.type === 'function' && item.name === 'mintToSelf'
+      );
+
+      if (!mintFunc) {
+        throw new Error('mintToSelf function not found in ABI. ABI may be corrupted or outdated.');
+      }
+
+      console.log(`✅ Found mintToSelf function in ABI`);
+      console.log(`🔧 Preparing amount: ${amount} USDC (${parseUnits(amount.toString(), 6)} units)`);
 
       // Prepare the transaction
+      console.log(`🔧 Simulating contract call...`);
       const { request } = await publicClient.simulateContract({
         address: CONTRACT_ADDRESSES.MOCK_USDC as Address,
         abi: MockUSDCABI,
@@ -173,6 +317,9 @@ export function useEarnXFixed() {
         args: [parseUnits(amount.toString(), 6)],
         account: address,
       });
+
+      console.log(`✅ Simulation successful`);
+
 
       // Send transaction through wallet
       const hash = await walletClient.writeContract(request);
@@ -205,7 +352,30 @@ export function useEarnXFixed() {
       }
     } catch (err: any) {
       console.error('❌ USDC minting failed:', err);
-      const errorMessage = err.message || 'USDC minting failed';
+      console.error('Error details:', {
+        message: err?.message,
+        cause: err?.cause,
+        stack: err?.stack
+      });
+
+      let errorMessage = 'USDC minting failed';
+
+      if (err?.message) {
+        if (err.message.includes("Cannot read properties of undefined")) {
+          errorMessage = 'ABI loading error - the contract interface is corrupted. Please refresh the page.';
+        } else if (err.message.includes('mintToSelf function not found')) {
+          errorMessage = 'Contract ABI is missing required function. Please contact support.';
+        } else if (err.message.includes('user rejected') || err.message.includes('User rejected')) {
+          errorMessage = 'Transaction rejected in wallet';
+        } else if (err.message.includes('insufficient funds')) {
+          errorMessage = 'Insufficient HBAR for gas fees. Please add HBAR to your wallet.';
+        } else if (err.message.includes('execution reverted')) {
+          errorMessage = 'Transaction failed on blockchain. Please try again.';
+        } else {
+          errorMessage = err.message;
+        }
+      }
+
       setError(errorMessage);
       return { success: false, error: errorMessage };
     } finally {
@@ -274,16 +444,45 @@ export function useEarnXFixed() {
 
       // Step 2: Approve USDC spending by EarnX contract
       console.log('📝 Approving USDC spending...');
-      
-      const { request: approveRequest } = await publicClient.simulateContract({
-        address: CONTRACT_ADDRESSES.MOCK_USDC as Address,
-        abi: MockUSDCABI,
-        functionName: 'approve',
-        args: [CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address, amountInUnits],
-        account: address,
-      });
+      console.log(`   Amount to approve: ${amount} USDC (${amountInUnits.toString()} units)`);
+      console.log(`   Spender: ${CONTRACT_ADDRESSES.EARNX_PROTOCOL}`);
 
-      const approveHash = await walletClient.writeContract(approveRequest);
+      let approveHash: `0x${string}`;
+
+      try {
+        // Try simulation first (Hedera sometimes has issues with this)
+        const { request: approveRequest } = await publicClient.simulateContract({
+          address: CONTRACT_ADDRESSES.MOCK_USDC as Address,
+          abi: MockUSDCABI,
+          functionName: 'approve',
+          args: [CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address, amountInUnits],
+          account: address,
+        });
+
+        approveHash = await walletClient.writeContract(approveRequest);
+      } catch (simError: any) {
+        console.warn('⚠️ Simulation failed, sending transaction directly (Hedera workaround):', simError.message);
+
+        // Hedera workaround: Send transaction directly without simulation
+        // This is common for Hedera JSON-RPC which sometimes fails on gas estimation
+        approveHash = await walletClient.writeContract({
+          address: CONTRACT_ADDRESSES.MOCK_USDC as Address,
+          abi: MockUSDCABI,
+          functionName: 'approve',
+          args: [CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address, amountInUnits],
+          account: address,
+          chain: {
+            id: 296,
+            name: 'Hedera Testnet',
+            nativeCurrency: { name: 'HBAR', symbol: 'HBAR', decimals: 18 },
+            rpcUrls: { default: { http: ['https://testnet.hashio.io/api'] }, public: { http: ['https://testnet.hashio.io/api'] } },
+          },
+          // Hedera-specific gas parameters
+          gas: 100000n,
+          gasPrice: 100000000000n, // 100 gwei
+        } as any);
+      }
+
       console.log('📤 Approval transaction sent:', approveHash);
 
       try {
@@ -304,16 +503,43 @@ export function useEarnXFixed() {
 
       // Step 3: Execute investment
       console.log('💸 Executing investment...');
-      
-      const { request: investRequest } = await publicClient.simulateContract({
-        address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
-        abi: EarnXNativeSimpleABI,
-        functionName: 'investInInvoice',
-        args: [BigInt(invoiceId), amountInUnits],
-        account: address,
-      });
+      console.log(`   Invoice ID: ${invoiceId}`);
+      console.log(`   Amount: ${amount} USDC`);
 
-      const investHash = await walletClient.writeContract(investRequest);
+      let investHash: `0x${string}`;
+
+      try {
+        // Try simulation first
+        const { request: investRequest } = await publicClient.simulateContract({
+          address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
+          abi: EarnXNativeSimpleABI,
+          functionName: 'investInInvoice',
+          args: [BigInt(invoiceId), amountInUnits],
+          account: address,
+        });
+
+        investHash = await walletClient.writeContract(investRequest);
+      } catch (simError: any) {
+        console.warn('⚠️ Investment simulation failed, sending directly (Hedera workaround):', simError.message);
+
+        // Hedera workaround: Send transaction directly
+        investHash = await walletClient.writeContract({
+          address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
+          abi: EarnXNativeSimpleABI,
+          functionName: 'investInInvoice',
+          args: [BigInt(invoiceId), amountInUnits],
+          account: address,
+          chain: {
+            id: 296,
+            name: 'Hedera Testnet',
+            nativeCurrency: { name: 'HBAR', symbol: 'HBAR', decimals: 18 },
+            rpcUrls: { default: { http: ['https://testnet.hashio.io/api'] }, public: { http: ['https://testnet.hashio.io/api'] } },
+          },
+          gas: 500000n, // Higher gas for investment
+          gasPrice: 100000000000n,
+        } as any);
+      }
+
       console.log('📤 Investment transaction sent:', investHash);
 
       const receipt = await publicClient.waitForTransactionReceipt({
@@ -368,13 +594,28 @@ export function useEarnXFixed() {
               continue;
             }
 
-            parsedEntries.push({
+            const entry = {
               invoiceId: Number(args.invoiceId),
               amount: formatUnits(args.amount as bigint, 6),
               expectedReturn: formatUnits(args.expectedReturn as bigint, 6),
               hash: investHash as `0x${string}`,
               blockNumber,
               timestamp: blockTimestamp ?? Math.floor(Date.now() / 1000),
+              auditTrailId: args.auditTrailId ? String(args.auditTrailId) : undefined,
+            };
+
+            parsedEntries.push(entry);
+
+            // Save to localStorage for persistence
+            TransactionStorage.saveTransaction(address, {
+              hash: investHash,
+              invoiceId: Number(args.invoiceId),
+              amount: formatUnits(args.amount as bigint, 6),
+              expectedReturn: formatUnits(args.expectedReturn as bigint, 6),
+              timestamp: (blockTimestamp ?? Math.floor(Date.now() / 1000)) * 1000,
+              blockNumber: blockNumber.toString(),
+              type: 'investment',
+              status: 'confirmed',
               auditTrailId: args.auditTrailId ? String(args.auditTrailId) : undefined,
             });
           } catch (decodeErr) {
@@ -384,6 +625,7 @@ export function useEarnXFixed() {
 
         if (parsedEntries.length > 0) {
           mergeTransactionHistoryEntries(parsedEntries);
+          console.log('💾 Transaction saved to localStorage and state');
         } else {
           await fetchTransactionHistory();
         }
@@ -470,7 +712,7 @@ export function useEarnXFixed() {
     }
   }, [walletClient, address, publicClient, refreshUSDCBalance]);
 
-  // Enhanced NFT Gallery Fetching
+  // Enhanced NFT Gallery Fetching with Hedera Mirror Node Integration
   const fetchNFTGallery = useCallback(async (): Promise<any[]> => {
     if (!address || !publicClient) {
       setNftGallery([]);
@@ -486,9 +728,30 @@ export function useEarnXFixed() {
         if (response.ok) {
           const data = await response.json();
           if (data.success && data.nfts && data.nfts.length > 0) {
-            console.log(`✅ Found ${data.nfts.length} NFTs from Hedera`);
-            setNftGallery(data.nfts);
-            return data.nfts;
+            console.log(`✅ Found ${data.nfts.length} NFTs from Hedera API`);
+
+            // Enrich NFTs with metadata from Mirror Node
+            const enrichedNFTs = await Promise.all(
+              data.nfts.map(async (nft: any) => {
+                try {
+                  if (nft.tokenId && nft.serialNumber) {
+                    const metadata = await fetchNFTMetadataFromMirror(
+                      nft.tokenId,
+                      nft.serialNumber
+                    );
+                    if (metadata) {
+                      return { ...nft, ...metadata };
+                    }
+                  }
+                } catch (metaErr) {
+                  console.warn('Failed to fetch metadata for NFT:', nft.tokenId, metaErr);
+                }
+                return nft;
+              })
+            );
+
+            setNftGallery(enrichedNFTs);
+            return enrichedNFTs;
           }
         }
       } catch (err) {
@@ -501,10 +764,11 @@ export function useEarnXFixed() {
           address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
           abi: EarnXNativeSimpleABI,
           functionName: 'invoiceCounter',
-        }) as bigint;
+          args: [],
+        });
 
         const enriched: any[] = [];
-        const totalCount = Number(totalInvoices);
+        const totalCount = Number(totalInvoices as unknown as bigint);
 
         for (let i = 1; i <= totalCount; i++) {
           try {
@@ -559,7 +823,7 @@ export function useEarnXFixed() {
             }
 
             if (supplierMatches || invoice.verified) {
-              enriched.push({
+              const nftData = {
                 tokenId: invoice.tokenId ? invoice.tokenId.toString() : `${i}`,
                 serialNumber: i,
                 name: `Invoice #${i}`,
@@ -577,7 +841,28 @@ export function useEarnXFixed() {
                 investments: [],
                 userInvested,
                 supplierMatches,
-              });
+              };
+
+              // Try to fetch metadata from Hedera Mirror Node
+              if (invoice.tokenId && invoice.tokenId > 0) {
+                try {
+                  const metadata = await fetchNFTMetadataFromMirror(
+                    invoice.tokenId.toString(),
+                    i.toString()
+                  );
+                  if (metadata) {
+                    Object.assign(nftData, {
+                      image: metadata.image,
+                      description: metadata.description,
+                      hashScanNftUrl: metadata.hashScanNftUrl,
+                    });
+                  }
+                } catch (metaErr) {
+                  console.warn(`⚠️ Failed to fetch metadata for invoice #${i}:`, metaErr);
+                }
+              }
+
+              enriched.push(nftData);
             }
           } catch (err) {
             console.warn(`⚠️ Failed to fetch invoice #${i} for gallery:`, err);
@@ -619,10 +904,11 @@ export function useEarnXFixed() {
         address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
         abi: EarnXNativeSimpleABI,
         functionName: 'invoiceCounter',
-      }) as bigint;
+        args: [],
+      });
 
       const verifiedInvoices = [];
-      const totalCount = Number(totalInvoices);
+      const totalCount = Number(totalInvoices as unknown as bigint);
       console.log(`📈 Total invoices in contract: ${totalCount}`);
 
       for (let i = 1; i <= totalCount; i++) {
@@ -636,29 +922,41 @@ export function useEarnXFixed() {
           }) as any;
           
           console.log(`📄 Invoice #${i} details:`, {
+            id: invoice.id?.toString(),
+            tokenId: invoice.tokenId?.toString(),
             verified: invoice.verified,
             status: invoice.status,
             amount: formatUnits(invoice.amount, 6),
-            commodity: invoice.commodity
+            commodity: invoice.commodity,
+            supplier: invoice.supplier,
+            buyer: invoice.buyer
           });
 
-          // Only include verified invoices that are active
-          if (invoice.verified && (invoice.status === 1 || invoice.status === 2)) {
-            console.log(`✅ Invoice #${i} is verified and active - adding to investment opportunities`);
+          // Include verified invoices OR invoices awaiting verification (status 1 = HCS_VERIFICATION_REQUESTED, status 2 = VERIFIED)
+          // Status 0 = PENDING (initial), 1 = HCS_VERIFICATION_REQUESTED, 2 = VERIFIED
+          if (invoice.status === 1 || invoice.status === 2 || invoice.verified) {
+            const isFullyVerified = invoice.verified && invoice.status === 2;
+            console.log(`${isFullyVerified ? '✅' : '⏳'} Invoice #${i} ${isFullyVerified ? 'is verified' : 'awaiting verification'} - adding to list`);
+
             verifiedInvoices.push({
               id: i,
               invoiceId: i,
+              tokenId: invoice.tokenId ? invoice.tokenId.toString() : i.toString(),
+              nftSerialNumber: invoice.tokenId ? invoice.tokenId.toString() : i.toString(),
               amount: formatUnits(invoice.amount, 6),
               commodity: invoice.commodity,
+              supplier: invoice.supplier,
+              buyer: invoice.buyer,
               supplierCountry: invoice.supplierCountry,
               buyerCountry: invoice.buyerCountry,
               dueDate: new Date(Number(invoice.dueDate) * 1000).toISOString(),
               aprBasisPoints: Number(invoice.aprBasisPoints),
-              verified: true,
-              verificationStatus: 'VERIFIED',
+              status: Number(invoice.status),
+              verified: isFullyVerified,
+              verificationStatus: isFullyVerified ? 'VERIFIED' : 'PENDING_VERIFICATION',
             });
           } else {
-            console.log(`⚠️ Invoice #${i} not eligible - verified: ${invoice.verified}, status: ${invoice.status}`);
+            console.log(`⚠️ Invoice #${i} not eligible - status: ${invoice.status} (needs status 1 or 2)`);
           }
         } catch (err: any) {
           console.warn(`❌ Failed to fetch invoice #${i}:`, err?.message || err);

@@ -23,6 +23,19 @@ async function main() {
 
   const deploymentData = JSON.parse(fs.readFileSync(deploymentPath, 'utf8'));
 
+  // Deploy or reuse MockHTS
+  let mockHTS = deploymentData.contracts?.MockHederaTokenService;
+
+  if (!mockHTS) {
+    console.log('📦 Deploying MockHederaTokenService (HTS)...');
+    const MockHTS = await ethers.getContractFactory('MockHederaTokenService');
+    const mockHTSContract = await MockHTS.deploy({ gasPrice: HEDERA_MIN_GAS_PRICE });
+    await mockHTSContract.waitForDeployment();
+    mockHTS = await mockHTSContract.getAddress();
+    console.log('✅ MockHTS deployed:', mockHTS);
+    deploymentData.contracts.MockHederaTokenService = mockHTS;
+  }
+
   const mockHCS = deploymentData.contracts?.MockHederaConsensusService;
   const mockHFS = deploymentData.contracts?.MockHederaFileService;
   const mockUSDC = deploymentData.contracts?.MockUSDC;
@@ -33,6 +46,7 @@ async function main() {
   }
 
   console.log('📋 Using mock dependencies:');
+  console.log('   HTS:', mockHTS);
   console.log('   HCS:', mockHCS);
   console.log('   HFS:', mockHFS);
   console.log('   USDC:', mockUSDC);
@@ -43,8 +57,9 @@ async function main() {
     // Deploy the fixed contract
     console.log('📦 Deploying EarnXNativeSimple...');
     const EarnXNativeSimple = await ethers.getContractFactory('EarnXNativeSimple');
-    
+
     const earnxContract = await EarnXNativeSimple.deploy(
+      mockHTS,
       mockHCS,
       mockHFS,
       mockUSDC,

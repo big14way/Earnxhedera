@@ -3,6 +3,11 @@
     "inputs": [
       {
         "internalType": "address",
+        "name": "_hts",
+        "type": "address"
+      },
+      {
+        "internalType": "address",
         "name": "_hcs",
         "type": "address"
       },
@@ -747,6 +752,19 @@
     "outputs": [
       {
         "internalType": "contract IHederaFileService",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "hts",
+    "outputs": [
+      {
+        "internalType": "contract IHederaTokenService",
         "name": "",
         "type": "address"
       }

@@ -16,13 +16,14 @@ import { pythService, FormattedPrice } from '../services/pythService';
 const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || 'http://localhost:3002/api/v1';
 
 // Import ABIs
-import EarnXNativeSimple from '../abis/EarnXNativeSimple.json';
-import EarnXPythPriceManager from '../abis/EarnXPythPriceManager.json';
-import MockUSDC from '../abis/MockUSDC.json';
+import EarnXNativeSimpleArtifact from '../abis/EarnXNativeSimple.json';
+import EarnXPythPriceManagerArtifact from '../abis/EarnXPythPriceManager.json';
+import MockUSDCArtifact from '../abis/MockUSDC.json';
 
-const EarnXNativeSimpleABI = EarnXNativeSimple as any;
-const EarnXPythPriceManagerABI = EarnXPythPriceManager as any;
-const MockUSDCABI = MockUSDC as any;
+// ABI files are already arrays, not objects with .abi property
+const EarnXNativeSimpleABI = (EarnXNativeSimpleArtifact as any).abi || (EarnXNativeSimpleArtifact as any);
+const EarnXPythPriceManagerABI = (EarnXPythPriceManagerArtifact as any).abi || (EarnXPythPriceManagerArtifact as any);
+const MockUSDCABI = (MockUSDCArtifact as any).abi || (MockUSDCArtifact as any);
 
 const debugLog = (...args: unknown[]) => {
   if (process.env.REACT_APP_DEBUG === 'true') {
@@ -134,8 +135,18 @@ export const useEarnX = () => {
 
         setLastPriceUpdate(Date.now());
       } catch (error) {
-        console.error('Failed to fetch Pyth prices:', error);
-        setPricesError(error instanceof Error ? error.message : 'Failed to fetch prices');
+        console.warn('⚠️ Failed to fetch Pyth prices (non-critical):', error);
+        // Set default fallback prices - don't let Pyth errors block the app
+        const fallbackPrices: FormattedPrice[] = [
+          { symbol: 'ETH/USD', price: 3000, confidence: 10, publishTime: Date.now() / 1000, isStale: true },
+          { symbol: 'USDC/USD', price: 1, confidence: 0.001, publishTime: Date.now() / 1000, isStale: true },
+          { symbol: 'BTC/USD', price: 60000, confidence: 100, publishTime: Date.now() / 1000, isStale: true },
+          { symbol: 'LINK/USD', price: 15, confidence: 0.5, publishTime: Date.now() / 1000, isStale: true }
+        ];
+        setPythPrices(fallbackPrices);
+        setPricesError('Using fallback prices - Pyth API unavailable');
+        // Don't throw - this is not critical for core functionality
+        debugLog('Using fallback prices due to Pyth API error');
       }
     };
 
@@ -154,6 +165,23 @@ export const useEarnX = () => {
 
   // Submit Invoice Function with Document Validation and Auto-Verification
   const submitInvoice = useCallback(async (invoiceData: InvoiceData & { documents?: File[], buyerAddress?: string }): Promise<TransactionResult> => {
+    console.log('🚀 ========== SUBMIT INVOICE START ==========');
+    console.log('📋 Invoice Data:', {
+      amount: invoiceData.amount,
+      commodity: invoiceData.commodity,
+      supplierCountry: invoiceData.supplierCountry,
+      buyerCountry: invoiceData.buyerCountry,
+      dueDate: invoiceData.dueDate,
+      documentsCount: invoiceData.documents?.length
+    });
+    console.log('🔌 Connection State:', {
+      isConnected,
+      address,
+      chainId,
+      publicClient: !!publicClient,
+      walletClient: !!walletClient
+    });
+
     if (!isConnected || !address) {
       console.error('❌ Wallet not connected');
       return { success: false, error: 'Wallet not connected', hash: '' };
@@ -163,8 +191,10 @@ export const useEarnX = () => {
     setError(null);
 
     try {
+      console.log('✅ Step 1: Extracting invoice data...');
       const { amount, commodity, supplierCountry, buyerCountry, dueDate, documents } = invoiceData;
 
+      console.log('✅ Step 2: Validating documents...');
       // Validate required documents (4 documents minimum)
       if (!documents || documents.length < 4) {
         throw new Error('4 supporting documents are required: Invoice, Export License, Quality Certificate, and Insurance Certificate');
@@ -182,19 +212,24 @@ export const useEarnX = () => {
       if (oversizedDocs.length > 0) {
         throw new Error(`Document size too large. Maximum size is 10MB per document.`);
       }
+      console.log('✅ Documents validated successfully');
 
-      // Convert documents to compact hashes for on-chain submission (avoid huge calldata)
-      // We hash the file bytes with keccak256 to produce a bytes32 per document.
-      const documentHashes: string[] = [];
+      console.log('✅ Step 3: Hashing documents...');
+      // Convert documents to bytes[] for on-chain submission
+      // The contract expects bytes[] not bytes32[], so we convert hashes to bytes
+      const documentHashes: `0x${string}`[] = [];
       for (const doc of documents) {
         const arrayBuffer = await doc.arrayBuffer();
         const uint8Array = new Uint8Array(arrayBuffer);
         // Create a hex representation and hash it
         const contentHex = toHex(uint8Array);
         const contentHash = keccak256(contentHex);
-        documentHashes.push(contentHash);
+        // ABI expects bytes[], so we keep the hash as bytes (0x-prefixed string)
+        documentHashes.push(contentHash as `0x${string}`);
       }
+      console.log('✅ Document hashes generated:', documentHashes.length);
 
+      console.log('✅ Step 4: Preparing transaction...');
       // Submit invoice (contract expects 6 parameters + payment)
       // The contract is payable, so we need to send some HBAR
       const submissionFee = parseUnits('0.1', 18); // 0.1 HBAR fee
@@ -206,10 +241,22 @@ export const useEarnX = () => {
       let transactionHash: string | undefined;
       let finalTxHash: string | undefined; // Declare finalTxHash here
       let metaMaskError: Error | null = null;
-      
+
+      console.log('🔧 Transaction params:', {
+        amount: parseUnits(amount.toString(), 6).toString(),
+        commodity,
+        supplierCountry,
+        buyerCountry,
+        dueDate: Math.floor(dueDate.getTime() / 1000),
+        documentHashesCount: documentHashes.length,
+        submissionFee: submissionFee.toString()
+      });
+
       try {
+        console.log('✅ Step 5: Sending transaction...');
         // Check if using MetaMask and use appropriate transaction handler
         if (isMetaMaskWallet()) {
+          console.log('📱 Using MetaMask wallet...');
           try {
             // Use ethers Interface to encode function data
             const iface = new ethers.utils.Interface(EarnXNativeSimpleABI);
@@ -256,7 +303,7 @@ export const useEarnX = () => {
                 supplierCountry,
                 buyerCountry,
                 Math.floor(dueDate.getTime() / 1000),
-                documentHashes
+                documentHashes as readonly `0x${string}`[]
               ],
               value: submissionFee,
               account: address as Address,
@@ -301,7 +348,7 @@ export const useEarnX = () => {
               supplierCountry,
               buyerCountry,
               Math.floor(dueDate.getTime() / 1000),
-              documentHashes // Use processed document hashes
+              documentHashes as readonly `0x${string}`[] // Use processed document hashes
             ],
             value: submissionFee, // Add payment for the payable function
             gas: BigInt(2000000), // Set explicit gas limit for Hedera (increased due to calldata)
@@ -412,7 +459,7 @@ export const useEarnX = () => {
                   supplierCountry,
                   buyerCountry,
                   Math.floor(dueDate.getTime() / 1000),
-                  documentHashes
+                  documentHashes as readonly `0x${string}`[]
                 ]
               });
               
@@ -533,27 +580,49 @@ export const useEarnX = () => {
         return { success: true, hash: '', invoiceId: 'pending', message: 'Transaction submitted, please check wallet' };
       }
     } catch (err: any) {
-      console.error('💥 submitInvoice error:', err);
+      console.error('💥 ========== SUBMIT INVOICE ERROR ==========');
+      console.error('Error type:', err?.constructor?.name);
+      console.error('Error message:', err?.message);
+      console.error('Error stack:', err?.stack);
+      console.error('Full error object:', err);
 
-      // Use debug utility for better error parsing
-      const parsedError = parseContractError(err);
-      console.error('📊 Parsed error:', parsedError);
-      
-      // Log suggestions
-      if (parsedError.suggestions.length > 0) {
-        debugLog('💡 Suggestions:');
-        parsedError.suggestions.forEach(s => debugLog('  - ' + s));
+      // Safe error parsing with null checks
+      let parsedError;
+      try {
+        console.log('Attempting to parse contract error...');
+        parsedError = parseContractError(err);
+        console.error('📊 Parsed error:', parsedError);
+      } catch (parseErr: any) {
+        console.error('❌ Error parsing failed:', parseErr?.message);
+        // Fallback to basic error
+        parsedError = {
+          message: err?.message || 'Unknown error occurred',
+          code: undefined,
+          details: {},
+          suggestions: []
+        };
       }
 
-      setError(parsedError.message);
-      return { 
-        success: false, 
-        error: parsedError.message, 
+      // Log suggestions
+      if (parsedError.suggestions && parsedError.suggestions.length > 0) {
+        console.log('💡 Suggestions:');
+        parsedError.suggestions.forEach((s: string) => console.log('  - ' + s));
+      }
+
+      const errorMessage = parsedError.message || 'Transaction failed';
+      setError(errorMessage);
+
+      console.error('========== ERROR HANDLING COMPLETE ==========');
+
+      return {
+        success: false,
+        error: errorMessage,
         hash: '',
-        suggestions: parsedError.suggestions 
+        suggestions: parsedError.suggestions || []
       };
     } finally {
       setLoading(false);
+      console.log('🏁 ========== SUBMIT INVOICE END ==========');
     }
   }, [
     isConnected,
@@ -766,18 +835,50 @@ export const useEarnX = () => {
     if (!publicClient) return [];
 
     try {
-      // First get the total number of invoices
-      const stats = await publicClient.readContract({
-        address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
-        abi: EarnXNativeSimpleABI,
-        functionName: 'getProtocolStats',
-        args: [],
-      }) as any;
+      debugLog('📊 Fetching invoices from contract...');
 
-      const totalInvoices = Number(stats[0]); // totalInvoices is first return value
-      debugLog(`📊 Total invoices in protocol: ${totalInvoices}`);
+      // Try to get invoiceCounter directly first (more reliable)
+      let totalInvoices = 0;
 
-      if (totalInvoices === 0) return [];
+      try {
+        const counter = await publicClient.readContract({
+          address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
+          abi: EarnXNativeSimpleABI,
+          functionName: 'invoiceCounter',
+          args: [],
+        }) as unknown;
+
+        totalInvoices = Number(counter as bigint);
+        debugLog(`📊 Invoice counter: ${totalInvoices}`);
+      } catch (counterErr) {
+        console.warn('⚠️ Failed to read invoiceCounter directly, trying getProtocolStats:', counterErr);
+
+        // Fallback to getProtocolStats
+        try {
+          const stats = await publicClient.readContract({
+            address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
+            abi: EarnXNativeSimpleABI,
+            functionName: 'getProtocolStats',
+            args: [],
+          }) as any;
+
+          if (stats && Array.isArray(stats)) {
+            totalInvoices = Number(stats[0] || 0);
+          } else if (stats && typeof stats === 'object') {
+            totalInvoices = Number(stats.totalInvoices || 0);
+          }
+
+          debugLog(`📊 Total invoices from stats: ${totalInvoices}`);
+        } catch (statsErr) {
+          console.error('❌ Failed to get protocol stats:', statsErr);
+          return [];
+        }
+      }
+
+      if (totalInvoices === 0) {
+        debugLog('ℹ️ No invoices in contract yet');
+        return [];
+      }
 
       // Fetch all invoices
       const invoices = [];
@@ -988,19 +1089,36 @@ export const useEarnX = () => {
 
     try {
       debugLog('Fetching fresh protocol stats...');
-      const stats = await publicClient.readContract({
-        address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
-        abi: EarnXNativeSimpleABI,
-        functionName: 'getProtocolStats',
-        args: [],
-      }) as any;
+      let stats;
+      try {
+        stats = await publicClient.readContract({
+          address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
+          abi: EarnXNativeSimpleABI,
+          functionName: 'getProtocolStats',
+          args: [],
+        }) as any;
+        debugLog('Raw protocol stats:', stats);
+      } catch (statsError) {
+        console.warn('⚠️ Failed to fetch protocol stats:', statsError);
+        stats = null;
+      }
 
-      debugLog('Raw protocol stats:', stats);
+      let totalInvoices = 0;
+      let totalValueLocked = 0;
+      let activeInvoices = 0;
 
-      // Calculate average APR (mock calculation for now)
-      const totalInvoices = Number(stats.totalInvoices || 0);
-      const totalValueLocked = Number(formatUnits(stats.totalValueLocked_ || 0n, 6));
-      const activeInvoices = Number(stats.activeInvoices || 0);
+      // Handle different return formats (tuple array vs object)
+      if (stats) {
+        if (Array.isArray(stats) && stats.length > 0) {
+          totalInvoices = Number(stats[0] || 0);
+          totalValueLocked = Number(formatUnits(stats[1] || 0n, 6));
+          activeInvoices = Number(stats[3] || 0);
+        } else if (typeof stats === 'object') {
+          totalInvoices = Number(stats.totalInvoices || stats[0] || 0);
+          totalValueLocked = Number(formatUnits(stats.totalValueLocked_ || stats[1] || 0n, 6));
+          activeInvoices = Number(stats.activeInvoices || stats[3] || 0);
+        }
+      }
 
       // Mock APR calculation - in real implementation this would be based on historical returns
       const averageAPR = totalInvoices > 0 ? 12.5 : 0; // 12.5% average APR
@@ -1015,11 +1133,19 @@ export const useEarnX = () => {
       // Cache the result
       setProtocolStatsCache({ data: result, timestamp: now });
 
+      debugLog('✅ Protocol stats:', result);
       return result;
     } catch (err: any) {
-      console.error('Error fetching protocol stats:', err);
-      setError(err.message);
-      return null;
+      console.error('❌ Error fetching protocol stats:', err);
+      // Return default values instead of null to prevent crashes
+      const defaultResult = {
+        totalInvoices: 0,
+        totalVolume: 0,
+        averageAPR: 0,
+        activeInvestors: 0
+      };
+      setProtocolStatsCache({ data: defaultResult, timestamp: now });
+      return defaultResult;
     }
   }, [publicClient, protocolStatsCache]);
 

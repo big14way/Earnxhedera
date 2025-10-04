@@ -142,12 +142,6 @@ export function NFTInvoiceGallery() {
   const loadInvoiceData = async () => {
     console.log('🎨 Loading NFT gallery data from blockchain...');
     console.log('🔗 Connection status:', { isConnected, address });
-    
-    // Temporarily disable wallet check for debugging
-    if (!isConnected) {
-      console.log('⚠️ Wallet not connected, but continuing for debugging purposes');
-      // Don't return - let's see what happens
-    }
 
     setIsLoading(true);
     let hasData = false;
@@ -155,15 +149,15 @@ export function NFTInvoiceGallery() {
     try {
       console.log('🔁 Method 1: Loading from useEarnXFixed fetchNFTGallery...');
       await fetchNFTGallery();
-      
+
       console.log(`🔄 After fetchNFTGallery: fixedNftGallery.length = ${fixedNftGallery?.length || 0}`);
       console.log(`🔄 Current nftGallery.length = ${nftGallery.length}`);
-      
+
       if (fixedNftGallery && fixedNftGallery.length > 0) {
         hasData = true;
         console.log('✅ Data loaded from useEarnXFixed');
       }
-      
+
     } catch (error) {
       console.warn('⚠️ useEarnXFixed fetchNFTGallery failed:', error);
     }
@@ -291,87 +285,11 @@ export function NFTInvoiceGallery() {
     console.log(`- nftGallery.length: ${nftGallery.length}`);
     console.log(`- userInvoices.length: ${userInvoices.length}`);
     console.log(`- hasData: ${hasData}`);
-    
+
     if (!hasData) {
-      console.log('⚠️ No data loaded from any source - adding test data for debugging');
-      
-      // Add test data to verify UI can render
-      const testData = [
-        {
-          id: '1',
-          status: 0,
-          aprBasisPoints: 1250,
-          dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-          supplier: 'Test Supplier',
-          tokenId: '1',
-          serialNumber: 1,
-          fullId: '0.0.1',
-          name: 'Test Invoice #1',
-          description: 'Test trade finance invoice NFT',
-          image: 'https://earnx.protocol/nft/1.png',
-          invoiceId: '1',
-          verificationId: '',
-          amount: 10000,
-          commodity: 'Coffee',
-          supplierCountry: 'NG',
-          buyerCountry: 'KE',
-          transactionId: '',
-          hashScanUrl: '',
-          hashScanNftUrl: '',
-          verified: false,
-          availableForInvestment: false,
-          createdAt: new Date().toISOString(),
-          riskScore: 'A',
-          attributes: [],
-          external_url: 'https://earnx.protocol/invoice/1',
-          earnx_data: {
-            invoiceId: '1',
-            verificationId: '',
-            availableForInvestment: false,
-            protocol: 'EarnX v1.0'
-          }
-        },
-        {
-          id: '4',
-          status: 0,
-          aprBasisPoints: 1250,
-          dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-          supplier: 'Your Submitted Invoice',
-          tokenId: '4',
-          serialNumber: 4,
-          fullId: '0.0.4',
-          name: 'EarnX Invoice #4 (Your Submission)',
-          description: 'Your submitted trade finance invoice NFT',
-          image: 'https://earnx.protocol/nft/4.png',
-          invoiceId: '4',
-          verificationId: '',
-          amount: 10000,
-          commodity: 'Coffee',
-          supplierCountry: 'NG',
-          buyerCountry: 'KE',
-          transactionId: '',
-          hashScanUrl: '',
-          hashScanNftUrl: '',
-          verified: false,
-          availableForInvestment: false,
-          createdAt: new Date().toISOString(),
-          riskScore: 'A',
-          attributes: [],
-          external_url: 'https://earnx.protocol/invoice/4',
-          earnx_data: {
-            invoiceId: '4',
-            verificationId: '',
-            availableForInvestment: false,
-            protocol: 'EarnX v1.0'
-          }
-        }
-      ];
-      
-      console.log('🧪 Adding test data:', testData);
-      setNftGallery(testData);
-      hasData = true;
+      console.log('ℹ️ No NFTs found yet. Invoices will appear here after submission.');
     }
-    
+
     setIsLoading(false);
   };
 
@@ -415,13 +333,7 @@ export function NFTInvoiceGallery() {
     console.log('🔄 useEffect triggered - loadInvoiceData will be called');
     console.log('🔄 useEffect deps:', { isConnected, address });
     loadInvoiceData();
-  }, [isConnected, address]);
-  
-  // Also trigger on mount regardless of connection status for debugging
-  useEffect(() => {
-    console.log('🚀 Component mounted, calling loadInvoiceData for debugging');
-    loadInvoiceData();
-  }, []);
+  }, [isConnected, address, getAllInvoices, getUserInvoices, fetchNFTGallery]);
 
   // Filter invoices based on active tab
   const getFilteredInvoices = () => {
@@ -860,7 +772,7 @@ export function NFTInvoiceGallery() {
           <div className="p-8 text-center">
             <FileText className="w-12 h-12 mx-auto mb-4 text-gray-400" />
             <h3 className="text-lg font-medium text-gray-900 mb-2">No invoices found</h3>
-            <p className="text-gray-600">
+            <p className="text-gray-600 mb-4">
               {activeTab === 'owned'
                 ? 'You haven\'t submitted any invoices yet.'
                 : activeTab === 'marketplace'
@@ -868,6 +780,17 @@ export function NFTInvoiceGallery() {
                 : 'No invoices have been submitted to the protocol yet.'
               }
             </p>
+            {activeTab === 'all' && (
+              <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 max-w-md mx-auto">
+                <p className="text-sm text-blue-800">
+                  <strong>💡 How to add invoices:</strong><br/>
+                  1. Go to the "Submit Invoice" tab<br/>
+                  2. Fill in the invoice details and upload documents<br/>
+                  3. Submit the invoice - an NFT will be automatically minted<br/>
+                  4. Your invoice NFT will appear here
+                </p>
+              </div>
+            )}
           </div>
         )}
 

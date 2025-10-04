@@ -13,6 +13,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags, ApiOperation, ApiResponse, ApiConsumes } from '@nestjs/swagger';
 import { HederaService, AuditTrailEntry, DocumentMetadata } from './hedera.service';
 import { HederaBlockchainService, InvoiceNFTMetadata, InvestmentTokenMetadata } from './hedera-blockchain.service';
+import { NftMintingService } from './nft-minting.service';
 import { FileId, TopicId } from '@hashgraph/sdk';
 import * as crypto from 'crypto';
 
@@ -24,6 +25,7 @@ export class HederaController {
   constructor(
     private readonly hederaService: HederaService,
     private readonly blockchainService: HederaBlockchainService,
+    private readonly nftMintingService: NftMintingService,
   ) {}
 
   @Get('status')
@@ -409,7 +411,7 @@ export class HederaController {
   async healthCheck() {
     try {
       const status = await this.hederaService.getNetworkStatus();
-      
+
       return {
         status: 'healthy',
         timestamp: new Date().toISOString(),
@@ -423,6 +425,47 @@ export class HederaController {
         error: error.message,
         version: '1.0.0',
       };
+    }
+  }
+
+  @Get('nft/status')
+  @ApiOperation({ summary: 'Get NFT minting service status' })
+  @ApiResponse({ status: 200, description: 'NFT service status retrieved successfully' })
+  async getNFTStatus() {
+    return this.nftMintingService.getStatus();
+  }
+
+  @Post('nft/start')
+  @ApiOperation({ summary: 'Start NFT minting service' })
+  @ApiResponse({ status: 200, description: 'NFT service started successfully' })
+  async startNFTMinting() {
+    try {
+      await this.nftMintingService.startListening();
+      return {
+        success: true,
+        message: 'NFT minting service started',
+        status: this.nftMintingService.getStatus(),
+      };
+    } catch (error) {
+      this.logger.error('Failed to start NFT minting:', error);
+      throw new BadRequestException(`Failed to start NFT minting: ${error.message}`);
+    }
+  }
+
+  @Post('nft/stop')
+  @ApiOperation({ summary: 'Stop NFT minting service' })
+  @ApiResponse({ status: 200, description: 'NFT service stopped successfully' })
+  async stopNFTMinting() {
+    try {
+      await this.nftMintingService.stopListening();
+      return {
+        success: true,
+        message: 'NFT minting service stopped',
+        status: this.nftMintingService.getStatus(),
+      };
+    } catch (error) {
+      this.logger.error('Failed to stop NFT minting:', error);
+      throw new BadRequestException(`Failed to stop NFT minting: ${error.message}`);
     }
   }
 }

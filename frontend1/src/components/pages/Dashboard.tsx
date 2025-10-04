@@ -7,6 +7,7 @@ import {
   Users, Activity, Wallet, Network, Hash
 } from 'lucide-react';
 import { useEarnX } from '../../hooks/useEarnX';
+import { useEarnXFixed } from '../../hooks/useEarnXFixed';
 import { HEDERA_TESTNET, HEDERA_TESTNET_CONFIG } from '../../config/constants';
 import { TabId } from '../../types/index';
 
@@ -50,9 +51,15 @@ export function Dashboard({ setActiveTab }: DashboardProps) {
     isCorrectNetwork,
     getAfricanCountries,
     getPrices,
-    transactionHistory,
+    transactionHistory: earnXHistory,
     getTransactionUrl
   } = useEarnX();
+
+  // Use the enhanced transaction history from useEarnXFixed
+  const {
+    transactionHistory: fixedTransactionHistory,
+    fetchTransactionHistory
+  } = useEarnXFixed();
 
   const [stats, setStats] = useState<any>(null);
   const [countries, setCountries] = useState<AfricanCountry[]>([]);
@@ -434,57 +441,81 @@ export function Dashboard({ setActiveTab }: DashboardProps) {
 
         {/* Transaction History */}
         <div className="mt-8 bg-white rounded-2xl shadow-lg p-6 border border-gray-100">
-          <h2 className="text-xl font-bold text-gray-800 mb-6">Recent Transactions</h2>
+          <div className="flex items-center justify-between mb-6">
+            <h2 className="text-xl font-bold text-gray-800">Recent Investments</h2>
+            <button
+              onClick={() => fetchTransactionHistory()}
+              className="text-sm text-blue-600 hover:text-blue-800 flex items-center space-x-1"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span>Refresh</span>
+            </button>
+          </div>
           <div className="space-y-4">
-            {transactionHistory.length > 0 ? (
-              transactionHistory.slice(0, 5).map((tx) => (
-                <div key={tx.id} className="flex items-center justify-between p-4 bg-gray-50 rounded-xl">
+            {fixedTransactionHistory && fixedTransactionHistory.length > 0 ? (
+              fixedTransactionHistory.slice(0, 5).map((tx) => (
+                <div key={`${tx.hash}-${tx.invoiceId}`} className="flex items-center justify-between p-4 bg-gradient-to-r from-emerald-50 to-blue-50 rounded-xl border border-emerald-100 hover:border-emerald-300 transition-all">
                   <div className="flex items-center space-x-4">
-                    <div className={`w-10 h-10 rounded-full flex items-center justify-center ${
-                      tx.type === 'Invoice Submitted' ? 'bg-blue-100' : 'bg-green-100'
-                    }`}>
-                      {tx.type === 'Invoice Submitted' ? (
-                        <FileText className="w-5 h-5 text-blue-600" />
-                      ) : (
-                        <TrendingUp className="w-5 h-5 text-green-600" />
-                      )}
+                    <div className="w-12 h-12 rounded-full bg-gradient-to-r from-emerald-500 to-blue-500 flex items-center justify-center">
+                      <TrendingUp className="w-6 h-6 text-white" />
                     </div>
                     <div>
-                      <p className="font-medium text-gray-800">{tx.type}</p>
+                      <p className="font-semibold text-gray-800">Invoice #{tx.invoiceId}</p>
                       <p className="text-sm text-gray-600">
-                        {tx.commodity && `${tx.commodity} - `}${tx.amount} USDC
-                        {tx.country && ` (${tx.country})`}
+                        Invested: <span className="font-medium text-emerald-700">{tx.amount} USDC</span>
                       </p>
-                      <p className="text-xs text-gray-500">
-                        {new Date(tx.timestamp).toLocaleString()}
+                      <p className="text-sm text-gray-600">
+                        Expected Return: <span className="font-medium text-blue-700">{tx.expectedReturn} USDC</span>
+                      </p>
+                      <p className="text-xs text-gray-500 mt-1">
+                        {tx.timestamp ? new Date(tx.timestamp * 1000).toLocaleString() : 'Pending...'}
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center space-x-2">
-                    <span className={`px-2 py-1 text-xs rounded-full ${
-                      tx.status === 'Confirmed' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'
-                    }`}>
-                      {tx.status}
+                  <div className="flex flex-col items-end space-y-2">
+                    <span className="px-3 py-1 text-xs rounded-full bg-green-100 text-green-800 font-medium">
+                      Confirmed
                     </span>
-                    <a
-                      href={getTransactionUrl(tx.hash)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-blue-600 hover:text-blue-800 transition-colors"
-                    >
-                      <ExternalLink className="w-4 h-4" />
-                    </a>
+                    {tx.hash && tx.hash !== '0x' && (
+                      <a
+                        href={`https://hashscan.io/testnet/transaction/${tx.hash}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center space-x-1 text-xs text-blue-600 hover:text-blue-800 transition-colors"
+                      >
+                        <Hash className="w-3 h-3" />
+                        <span>View on HashScan</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
                   </div>
                 </div>
               ))
             ) : (
-              <div className="text-center py-8">
-                <Activity className="w-12 h-12 text-gray-400 mx-auto mb-4" />
-                <p className="text-gray-500">No transactions yet</p>
-                <p className="text-sm text-gray-400">Submit your first invoice to get started</p>
+              <div className="text-center py-12">
+                <Activity className="w-16 h-16 text-gray-300 mx-auto mb-4" />
+                <p className="text-gray-500 font-medium">No investments yet</p>
+                <p className="text-sm text-gray-400 mt-2">Start investing in verified invoices to see your history here</p>
+                <button
+                  onClick={() => setActiveTab('invest')}
+                  className="mt-4 px-6 py-2 bg-gradient-to-r from-blue-600 to-emerald-600 text-white rounded-lg hover:from-blue-700 hover:to-emerald-700 transition-all"
+                >
+                  Browse Opportunities
+                </button>
               </div>
             )}
           </div>
+
+          {fixedTransactionHistory && fixedTransactionHistory.length > 5 && (
+            <div className="mt-4 text-center">
+              <button
+                onClick={() => setActiveTab('invest')}
+                className="text-sm text-blue-600 hover:text-blue-800 font-medium"
+              >
+                View all {fixedTransactionHistory.length} transactions →
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Quick Actions */}

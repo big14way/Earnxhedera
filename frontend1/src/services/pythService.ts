@@ -49,8 +49,10 @@ class PythService {
    */
   async getPriceUpdateData(priceIds: string[]): Promise<string[]> {
     try {
+      // Use correct Pyth Hermes v2 API endpoint
+      const idsParam = priceIds.map(id => `ids[]=${id}`).join('&');
       const response = await fetch(
-        `${PYTH_CONFIG.HERMES_API_URL}/api/latest_price_feeds?ids[]=${priceIds.join('&ids[]=')}&encoding=hex`
+        `${PYTH_CONFIG.HERMES_API_URL}/v2/updates/price/latest?${idsParam}`
       );
 
       if (!response.ok) {
@@ -58,7 +60,7 @@ class PythService {
       }
 
       const data: PythPriceUpdate = await response.json();
-      
+
       if (!data.binary?.data || data.binary.data.length === 0) {
         console.warn('No price update data received from Pyth');
         return [];
@@ -84,19 +86,22 @@ class PythService {
         return cachedPrices;
       }
 
+      // Use correct Pyth Hermes v2 API endpoint
+      const idsParam = priceIds.map(id => `ids[]=${id}`).join('&');
       const response = await fetch(
-        `${PYTH_CONFIG.HERMES_API_URL}/api/latest_price_feeds?ids[]=${priceIds.join('&ids[]=')}`
+        `${PYTH_CONFIG.HERMES_API_URL}/v2/updates/price/latest?${idsParam}`
       );
 
       if (!response.ok) {
         throw new Error(`Pyth API error: ${response.status} ${response.statusText}`);
       }
 
-      const data: PythPriceData[] = await response.json();
-      const formattedPrices = data.map(item => this.formatPriceData(item));
-      
+      const data: any = await response.json();
+      const parsedData = data.parsed || [];
+      const formattedPrices = parsedData.map((item: any) => this.formatPriceData(item));
+
       // Cache the results
-      formattedPrices.forEach(price => {
+      formattedPrices.forEach((price: FormattedPrice) => {
         this.cache.set(price.symbol, {
           data: price,
           timestamp: Date.now()

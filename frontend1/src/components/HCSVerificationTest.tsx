@@ -6,13 +6,13 @@ import { parseUnits, formatUnits, Address } from 'viem';
 import { CONTRACT_ADDRESSES } from '../config/constants';
 
 // Import ABIs
-import EarnXNativeSimple from '../abis/EarnXNativeSimple.json';
-import EarnXHCSVerification from '../abis/EarnXHCSVerification.json';
-import MockUSDC from '../abis/MockUSDC.json';
+import EarnXNativeSimpleArtifact from '../abis/EarnXNativeSimple.json';
+import EarnXHCSVerificationArtifact from '../abis/EarnXHCSVerification.json';
+import MockUSDCArtifact from '../abis/MockUSDC.json';
 
-const EarnXNativeSimpleABI = EarnXNativeSimple as any;
-const EarnXHCSVerificationABI = EarnXHCSVerification as any;
-const MockUSDCABI = MockUSDC as any;
+const EarnXNativeSimpleABI = (EarnXNativeSimpleArtifact as any).abi;
+const EarnXHCSVerificationABI = (EarnXHCSVerificationArtifact as any).abi;
+const MockUSDCABI = (MockUSDCArtifact as any).abi;
 
 interface ProtocolStats {
   totalInvoices: number;
