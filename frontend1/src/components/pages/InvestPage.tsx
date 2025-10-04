@@ -276,9 +276,17 @@ export default function InvestPage() {
       return;
     }
 
+    console.log('🔄 InvestPage: Loading data...');
     loadInvestmentOpportunities();
     refreshUSDCBalance();
-    fetchTransactionHistory();
+
+    // Fetch transaction history and log the result
+    fetchTransactionHistory().then(history => {
+      console.log('📜 Transaction history loaded:', history?.length || 0, 'transactions');
+      if (history && history.length > 0) {
+        console.log('First transaction:', history[0]);
+      }
+    });
   }, [isConnected, lastTxHash, loadInvestmentOpportunities, refreshUSDCBalance, fetchTransactionHistory]);
 
   const formatTimestamp = (timestamp?: number) => {
@@ -667,9 +675,17 @@ export default function InvestPage() {
             </button>
           </div>
 
+          {/* Debug info - remove in production */}
+          {process.env.NODE_ENV === 'development' && (
+            <div className="text-xs text-gray-500 mb-2">
+              Debug: {transactionHistory.length} transactions found | Connected: {isConnected.toString()} | Address: {address?.slice(0, 10)}...
+            </div>
+          )}
+
           {transactionHistory.length === 0 ? (
             <div className="bg-gray-50 border border-dashed border-gray-200 rounded-xl p-6 text-center">
               <p className="text-gray-600">No on-chain investments recorded yet. Complete an investment to see it appear here.</p>
+              <p className="text-sm text-gray-500 mt-2">Connected wallet: {address ? `${address.slice(0, 6)}...${address.slice(-4)}` : 'Not connected'}</p>
             </div>
           ) : (
             <div className="space-y-4">

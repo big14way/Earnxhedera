@@ -64,6 +64,18 @@ export function parseContractError(error: any): {
       suggestions.push('Configure a reliable Hedera RPC endpoint (e.g., Validation Cloud) via REACT_APP_HEDERA_RPC_URL.');
     }
 
+    if (errorStr.includes("Cannot read properties of undefined (reading '0')") ||
+        errorStr.includes("Cannot read properties of undefined (reading 'result')")) {
+      message = 'Hedera RPC returned malformed data while simulating the transaction';
+      suggestions.push('Switch to a reliable Hedera RPC endpoint via REACT_APP_HEDERA_RPC_URL (e.g., Validation Cloud).');
+      suggestions.push('Retry the transaction in a few minutes in case the testnet RPC is temporarily unstable.');
+      details = {
+        ...(typeof details === 'object' ? details : {}),
+        originalMessage: errorStr,
+        rootCause: 'Malformed JSON-RPC payload from Hedera testnet',
+      };
+    }
+
     if (errorStr.includes('Invalid country code')) {
       message = 'Invalid country code';
       suggestions.push('Only Nigeria (NG), Kenya (KE), and Ghana (GH) are currently supported');

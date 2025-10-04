@@ -4,6 +4,9 @@ import { useState, useEffect, useCallback } from 'react';
 import { useAccount, usePublicClient, useWalletClient } from 'wagmi';
 import { parseUnits, formatUnits, Address, parseAbiItem, decodeEventLog } from 'viem';
 import { CONTRACT_ADDRESSES } from '../config/constants';
+import { TransactionStorage } from '../utils/transactionStorage';
+import { parseHederaNFT, fetchNFTMetadataFromMirror } from '../utils/nftMetadata';
+import { fetchInvestmentEvents } from '../utils/hederaEventFetcher';
 import EarnXNativeSimpleArtifact from '../abis/EarnXNativeSimple.json';
 import MockUSDCArtifact from '../abis/MockUSDC.json';
 
@@ -183,50 +186,96 @@ export function useEarnXFixed() {
     }
 
     try {
-      const logs = await publicClient.getLogs({
-        address: CONTRACT_ADDRESSES.EARNX_PROTOCOL as Address,
-        event: INVESTMENT_EVENT,
-        args: { investor: address },
-        fromBlock: 0n,
-        toBlock: 'latest',
-      });
+      console.log('📜 Fetching transaction history from blockchain...');
 
-      const entriesPromises = logs.map(async (log: any) => {
-        if (!log?.transactionHash) {
-          return null;
-        }
+      // First, load from localStorage (instant display)
+      const storedTransactions = TransactionStorage.getTransactions(address);
+      if (storedTransactions.length > 0) {
+        console.log(`💾 Loaded ${storedTransactions.length} transactions from localStorage`);
+        const converted = storedTransactions
+          .filter(tx => tx.type === 'investment' && tx.status === 'confirmed')
+          .map(tx => ({
+            invoiceId: tx.invoiceId,
+            amount: tx.amount,
+            expectedReturn: tx.expectedReturn,
+            hash: tx.hash as `0x${string}`,
+            blockNumber: BigInt(tx.blockNumber || '0'),
+            timestamp: Math.floor(tx.timestamp / 1000),
+            auditTrailId: tx.auditTrailId,
+          }));
+        mergeTransactionHistoryEntries(converted);
+      }
 
-        const blockNumber = log.blockNumber ?? 0n;
-        let timestamp: number | undefined;
+      // Check if we need to refresh from blockchain
+      if (!TransactionStorage.isCacheStale(address)) {
+        console.log('✅ Using cached transaction history (fresh)');
+        return storedTransactions.map(tx => ({
+          invoiceId: tx.invoiceId,
+          amount: tx.amount,
+          expectedReturn: tx.expectedReturn,
+          hash: tx.hash as `0x${string}`,
+          blockNumber: BigInt(tx.blockNumber || '0'),
+          timestamp: Math.floor(tx.timestamp / 1000),
+          auditTrailId: tx.auditTrailId,
+        }));
+      }
 
-        try {
-          const block = await publicClient.getBlock({ blockNumber });
-          timestamp = Number(block.timestamp);
-        } catch (blockErr) {
-          console.warn('⚠️ Unable to fetch block for transaction history:', blockErr);
-        }
+      // Fetch from blockchain using Hedera-specific method
+      console.log('🔄 Fetching fresh transaction history from Hedera...');
 
-        const amountValue = (log.args?.amount ?? 0n) as bigint;
-        const expectedReturnValue = (log.args?.expectedReturn ?? 0n) as bigint;
+      const hederaEvents = await fetchInvestmentEvents(
+        publicClient,
+        CONTRACT_ADDRESSES.EARNX_PROTOCOL,
+        address
+      );
 
-        return {
-          invoiceId: Number((log.args?.invoiceId ?? 0n) as bigint),
-          amount: formatUnits(amountValue, 6),
-          expectedReturn: formatUnits(expectedReturnValue, 6),
-          hash: log.transactionHash as `0x${string}`,
-          blockNumber,
-          timestamp,
-          auditTrailId: log.args?.auditTrailId ? String(log.args.auditTrailId) : undefined,
-        } as TransactionHistoryEntry;
-      });
+      console.log(`📦 Received ${hederaEvents.length} events from Hedera`);
 
-      const entries = (await Promise.all(entriesPromises)).filter(Boolean) as TransactionHistoryEntry[];
+      const entries: TransactionHistoryEntry[] = hederaEvents.map(event => ({
+        invoiceId: event.invoiceId,
+        amount: formatUnits(event.amount, 6),
+        expectedReturn: formatUnits(event.expectedReturn, 6),
+        hash: event.transactionHash as `0x${string}`,
+        blockNumber: BigInt(event.blockNumber),
+        timestamp: event.timestamp,
+        auditTrailId: event.auditTrailId,
+      }));
+
+      // Merge blockchain data with stored data and save to localStorage
+      const blockchainData = entries.map(e => ({
+        hash: e.hash,
+        invoiceId: e.invoiceId,
+        amount: e.amount,
+        expectedReturn: e.expectedReturn,
+        blockNumber: e.blockNumber.toString(),
+        timestamp: e.timestamp,
+        auditTrailId: e.auditTrailId,
+      }));
+
+      const merged = TransactionStorage.mergeTransactions(address, blockchainData);
+      console.log(`✅ Merged ${merged.length} transactions and saved to localStorage`);
 
       entries.sort((a, b) => Number(b.blockNumber - a.blockNumber));
       mergeTransactionHistoryEntries(entries);
       return entries;
     } catch (err) {
       console.error('❌ Failed to fetch transaction history:', err);
+
+      // On error, still return cached data if available
+      const cached = TransactionStorage.getTransactions(address);
+      if (cached.length > 0) {
+        console.log('⚠️ Using cached data due to fetch error');
+        return cached.map(tx => ({
+          invoiceId: tx.invoiceId,
+          amount: tx.amount,
+          expectedReturn: tx.expectedReturn,
+          hash: tx.hash as `0x${string}`,
+          blockNumber: BigInt(tx.blockNumber || '0'),
+          timestamp: Math.floor(tx.timestamp / 1000),
+          auditTrailId: tx.auditTrailId,
+        }));
+      }
+
       setTransactionHistory([]);
       return [];
     }
@@ -545,13 +594,28 @@ export function useEarnXFixed() {
               continue;
             }
 
-            parsedEntries.push({
+            const entry = {
               invoiceId: Number(args.invoiceId),
               amount: formatUnits(args.amount as bigint, 6),
               expectedReturn: formatUnits(args.expectedReturn as bigint, 6),
               hash: investHash as `0x${string}`,
               blockNumber,
               timestamp: blockTimestamp ?? Math.floor(Date.now() / 1000),
+              auditTrailId: args.auditTrailId ? String(args.auditTrailId) : undefined,
+            };
+
+            parsedEntries.push(entry);
+
+            // Save to localStorage for persistence
+            TransactionStorage.saveTransaction(address, {
+              hash: investHash,
+              invoiceId: Number(args.invoiceId),
+              amount: formatUnits(args.amount as bigint, 6),
+              expectedReturn: formatUnits(args.expectedReturn as bigint, 6),
+              timestamp: (blockTimestamp ?? Math.floor(Date.now() / 1000)) * 1000,
+              blockNumber: blockNumber.toString(),
+              type: 'investment',
+              status: 'confirmed',
               auditTrailId: args.auditTrailId ? String(args.auditTrailId) : undefined,
             });
           } catch (decodeErr) {
@@ -561,6 +625,7 @@ export function useEarnXFixed() {
 
         if (parsedEntries.length > 0) {
           mergeTransactionHistoryEntries(parsedEntries);
+          console.log('💾 Transaction saved to localStorage and state');
         } else {
           await fetchTransactionHistory();
         }
@@ -647,7 +712,7 @@ export function useEarnXFixed() {
     }
   }, [walletClient, address, publicClient, refreshUSDCBalance]);
 
-  // Enhanced NFT Gallery Fetching
+  // Enhanced NFT Gallery Fetching with Hedera Mirror Node Integration
   const fetchNFTGallery = useCallback(async (): Promise<any[]> => {
     if (!address || !publicClient) {
       setNftGallery([]);
@@ -663,9 +728,30 @@ export function useEarnXFixed() {
         if (response.ok) {
           const data = await response.json();
           if (data.success && data.nfts && data.nfts.length > 0) {
-            console.log(`✅ Found ${data.nfts.length} NFTs from Hedera`);
-            setNftGallery(data.nfts);
-            return data.nfts;
+            console.log(`✅ Found ${data.nfts.length} NFTs from Hedera API`);
+
+            // Enrich NFTs with metadata from Mirror Node
+            const enrichedNFTs = await Promise.all(
+              data.nfts.map(async (nft: any) => {
+                try {
+                  if (nft.tokenId && nft.serialNumber) {
+                    const metadata = await fetchNFTMetadataFromMirror(
+                      nft.tokenId,
+                      nft.serialNumber
+                    );
+                    if (metadata) {
+                      return { ...nft, ...metadata };
+                    }
+                  }
+                } catch (metaErr) {
+                  console.warn('Failed to fetch metadata for NFT:', nft.tokenId, metaErr);
+                }
+                return nft;
+              })
+            );
+
+            setNftGallery(enrichedNFTs);
+            return enrichedNFTs;
           }
         }
       } catch (err) {
@@ -737,7 +823,7 @@ export function useEarnXFixed() {
             }
 
             if (supplierMatches || invoice.verified) {
-              enriched.push({
+              const nftData = {
                 tokenId: invoice.tokenId ? invoice.tokenId.toString() : `${i}`,
                 serialNumber: i,
                 name: `Invoice #${i}`,
@@ -755,7 +841,28 @@ export function useEarnXFixed() {
                 investments: [],
                 userInvested,
                 supplierMatches,
-              });
+              };
+
+              // Try to fetch metadata from Hedera Mirror Node
+              if (invoice.tokenId && invoice.tokenId > 0) {
+                try {
+                  const metadata = await fetchNFTMetadataFromMirror(
+                    invoice.tokenId.toString(),
+                    i.toString()
+                  );
+                  if (metadata) {
+                    Object.assign(nftData, {
+                      image: metadata.image,
+                      description: metadata.description,
+                      hashScanNftUrl: metadata.hashScanNftUrl,
+                    });
+                  }
+                } catch (metaErr) {
+                  console.warn(`⚠️ Failed to fetch metadata for invoice #${i}:`, metaErr);
+                }
+              }
+
+              enriched.push(nftData);
             }
           } catch (err) {
             console.warn(`⚠️ Failed to fetch invoice #${i} for gallery:`, err);
