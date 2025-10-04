@@ -19,6 +19,7 @@ const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || 'http://localhost:300
 import EarnXNativeSimpleArtifact from '../abis/EarnXNativeSimple.json';
 import EarnXPythPriceManagerArtifact from '../abis/EarnXPythPriceManager.json';
 import MockUSDCArtifact from '../abis/MockUSDC.json';
+import { TransactionStorage } from '../utils/transactionStorage';
 
 // ABI files are already arrays, not objects with .abi property
 const EarnXNativeSimpleABI = (EarnXNativeSimpleArtifact as any).abi || (EarnXNativeSimpleArtifact as any);
@@ -565,12 +566,48 @@ export const useEarnX = () => {
               }
             }
 
+            // Save to localStorage for NFT Gallery
+            if (address && finalTxHash && invoiceId) {
+              try {
+                TransactionStorage.saveTransaction(address, {
+                  hash: finalTxHash,
+                  invoiceId: parseInt(invoiceId) || 1,
+                  amount: amount.toString(),
+                  expectedReturn: (amount * 1.125).toString(), // Estimated with 12.5% APR
+                  timestamp: Date.now(),
+                  type: 'invoice_submission',
+                  status: 'confirmed'
+                });
+                console.log('💾 Invoice saved to localStorage for NFT Gallery');
+              } catch (storageErr) {
+                console.warn('⚠️ Failed to save to localStorage:', storageErr);
+              }
+            }
+
             return { success: true, hash: finalTxHash || '', invoiceId };
           } else {
             throw new Error('Transaction failed on blockchain');
           }
         } catch (receiptError) {
           console.warn('⚠️ Could not get transaction receipt:', receiptError);
+
+          // Save to localStorage even if receipt fails
+          if (address && finalTxHash) {
+            try {
+              TransactionStorage.saveTransaction(address, {
+                hash: finalTxHash,
+                invoiceId: 1, // Placeholder
+                amount: amount.toString(),
+                expectedReturn: (amount * 1.125).toString(),
+                timestamp: Date.now(),
+                type: 'invoice_submission',
+                status: 'pending'
+              });
+            } catch (storageErr) {
+              console.warn('⚠️ Failed to save to localStorage:', storageErr);
+            }
+          }
+
           // Still return success since the transaction was sent
           return { success: true, hash: finalTxHash || '', invoiceId: 'pending' };
         }
