@@ -147,9 +147,71 @@ export function NFTInvoiceGallery() {
     setIsLoading(true);
     let hasData = false;
 
-    // IMPORTANT: Check if wallet is connected first
+    // PRIORITY: Check localStorage FIRST (fastest, most reliable)
+    if (address) {
+      try {
+        console.log('🔁 Method 1: Loading from localStorage (highest priority)...');
+        const storedTransactions = TransactionStorage.getTransactions(address);
+        const invoiceSubmissions = storedTransactions.filter(tx => tx.type === 'invoice_submission');
+
+        console.log(`📦 Found ${invoiceSubmissions.length} invoice submissions in localStorage`);
+
+        if (invoiceSubmissions.length > 0) {
+          const localInvoices = invoiceSubmissions.map((tx, index) => ({
+            id: tx.invoiceId.toString(),
+            status: tx.status === 'confirmed' ? 1 : 0,
+            aprBasisPoints: 1250,
+            dueDate: new Date(tx.timestamp + 90 * 24 * 60 * 60 * 1000),
+            supplier: `Exporter #${tx.invoiceId}`,
+            tokenId: tx.invoiceId.toString(),
+            serialNumber: tx.invoiceId,
+            fullId: `0.0.6903867/${tx.invoiceId}`,
+            name: `EarnX Invoice #${tx.invoiceId}`,
+            description: 'Trade finance invoice NFT',
+            image: `https://earnx.protocol/nft/${tx.invoiceId}.png`,
+            invoiceId: tx.invoiceId.toString(),
+            verificationId: tx.auditTrailId || '',
+            amount: parseFloat(tx.amount) || 10000,
+            commodity: 'Trade Goods',
+            supplierCountry: 'NG',
+            buyerCountry: 'KE',
+            transactionId: tx.hash,
+            hashScanUrl: `https://hashscan.io/testnet/transaction/${tx.hash}`,
+            hashScanNftUrl: `https://hashscan.io/testnet/token/0.0.6903867/${tx.invoiceId}`,
+            verified: tx.status === 'confirmed',
+            availableForInvestment: tx.status === 'confirmed',
+            createdAt: new Date(tx.timestamp).toISOString(),
+            riskScore: 'A',
+            attributes: [],
+            external_url: `https://earnx.protocol/invoice/${tx.invoiceId}`,
+            earnx_data: {
+              invoiceId: tx.invoiceId.toString(),
+              verificationId: tx.auditTrailId || '',
+              availableForInvestment: tx.status === 'confirmed',
+              protocol: 'EarnX v1.0'
+            }
+          }));
+
+          console.log(`✅ Loaded ${localInvoices.length} invoices from localStorage`);
+          setNftGallery(localInvoices);
+          setUserInvoices(localInvoices);
+          hasData = true;
+        }
+      } catch (storageError) {
+        console.warn('⚠️ Failed to load from localStorage:', storageError);
+      }
+    }
+
+    // If we have data from localStorage, we can stop here and show it immediately
+    if (hasData) {
+      console.log('✅ Data loaded from localStorage - displaying immediately');
+      setIsLoading(false);
+      // Continue loading from blockchain in background, but don't block UI
+    }
+
+    // Check if wallet is connected before trying blockchain
     if (!isConnected) {
-      console.log('⚠️ Wallet not connected - showing empty state');
+      console.log('⚠️ Wallet not connected - showing localStorage data or empty state');
       setIsLoading(false);
       return;
     }
@@ -242,67 +304,7 @@ export function NFTInvoiceGallery() {
       console.error('❌ Failed to load from contract:', contractError);
     }
 
-    // Method 3: Load from localStorage (invoice submissions that may not be on-chain yet)
-    if (address) {
-      try {
-        console.log('🔁 Method 3a: Loading from localStorage...');
-        const storedTransactions = TransactionStorage.getTransactions(address);
-        const invoiceSubmissions = storedTransactions.filter(tx => tx.type === 'invoice_submission');
-
-        console.log(`📦 Found ${invoiceSubmissions.length} invoice submissions in localStorage`);
-
-        if (invoiceSubmissions.length > 0) {
-          const localInvoices = invoiceSubmissions.map((tx, index) => ({
-            id: tx.invoiceId.toString(),
-            status: tx.status === 'confirmed' ? 1 : 0,
-            aprBasisPoints: 1250,
-            dueDate: new Date(tx.timestamp + 90 * 24 * 60 * 60 * 1000), // 90 days from submission
-            supplier: `Exporter #${tx.invoiceId}`,
-            tokenId: tx.invoiceId.toString(),
-            serialNumber: tx.invoiceId,
-            fullId: `0.0.6903867/${tx.invoiceId}`,
-            name: `EarnX Invoice #${tx.invoiceId}`,
-            description: 'Trade finance invoice NFT',
-            image: `https://earnx.protocol/nft/${tx.invoiceId}.png`,
-            invoiceId: tx.invoiceId.toString(),
-            verificationId: tx.auditTrailId || '',
-            amount: parseFloat(tx.amount) || 10000,
-            commodity: 'Trade Goods',
-            supplierCountry: 'NG',
-            buyerCountry: 'KE',
-            transactionId: tx.hash,
-            hashScanUrl: `https://hashscan.io/testnet/transaction/${tx.hash}`,
-            hashScanNftUrl: `https://hashscan.io/testnet/token/0.0.6903867/${tx.invoiceId}`,
-            verified: tx.status === 'confirmed',
-            availableForInvestment: tx.status === 'confirmed',
-            createdAt: new Date(tx.timestamp).toISOString(),
-            riskScore: 'A',
-            attributes: [],
-            external_url: `https://earnx.protocol/invoice/${tx.invoiceId}`,
-            earnx_data: {
-              invoiceId: tx.invoiceId.toString(),
-              verificationId: tx.auditTrailId || '',
-              availableForInvestment: tx.status === 'confirmed',
-              protocol: 'EarnX v1.0'
-            }
-          }));
-
-          // Merge with existing NFTs (avoid duplicates)
-          const existingIds = new Set(nftGallery.map(nft => nft.id));
-          const newLocalInvoices = localInvoices.filter(inv => !existingIds.has(inv.id));
-
-          if (newLocalInvoices.length > 0) {
-            console.log(`✅ Adding ${newLocalInvoices.length} invoices from localStorage`);
-            setNftGallery(prev => [...prev, ...newLocalInvoices]);
-            hasData = true;
-          }
-        }
-      } catch (storageError) {
-        console.warn('⚠️ Failed to load from localStorage:', storageError);
-      }
-    }
-
-    // Load user's personal invoices
+    // Load user's personal invoices from blockchain
     if (address) {
       try {
         console.log('🔁 Method 3: Loading user invoices...');
