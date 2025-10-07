@@ -11,6 +11,7 @@ import { LandingPage } from './components/pages/LandingPage';
 import { Dashboard } from './components/pages/Dashboard';
 import InvestPage from './components/pages/InvestPage';
 import { SubmitInvoice } from './components/pages/SubmitInvoice';
+import { NFTInvoiceGallery } from './components/NFTInvoiceGallery';
 import { VideoModal } from './components/ui/VideoModal';
 
 const queryClient = new QueryClient();
@@ -113,9 +114,9 @@ function AppContent() {
           <SubmitInvoice />
         )}
 
-        {/* {activeTab === 'nft-marketplace' && (
+        {activeTab === 'nft-marketplace' && (
           <NFTInvoiceGallery />
-        )} */}
+        )}
 
 
 

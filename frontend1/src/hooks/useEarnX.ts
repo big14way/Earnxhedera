@@ -567,21 +567,37 @@ export const useEarnX = () => {
             }
 
             // Save to localStorage for NFT Gallery
-            if (address && finalTxHash && invoiceId) {
+            if (address && finalTxHash && invoiceId && invoiceId !== 'pending') {
               try {
-                TransactionStorage.saveTransaction(address, {
-                  hash: finalTxHash,
-                  invoiceId: parseInt(invoiceId) || 1,
-                  amount: amount.toString(),
-                  expectedReturn: (amount * 1.125).toString(), // Estimated with 12.5% APR
-                  timestamp: Date.now(),
-                  type: 'invoice_submission',
-                  status: 'confirmed'
-                });
-                console.log('💾 Invoice saved to localStorage for NFT Gallery');
+                const parsedInvoiceId = parseInt(invoiceId);
+                if (!isNaN(parsedInvoiceId) && parsedInvoiceId > 0) {
+                  TransactionStorage.saveTransaction(address, {
+                    hash: finalTxHash,
+                    invoiceId: parsedInvoiceId,
+                    amount: amount.toString(),
+                    expectedReturn: (amount * 1.125).toString(), // Estimated with 12.5% APR
+                    timestamp: Date.now(),
+                    type: 'invoice_submission',
+                    status: 'confirmed'
+                  });
+                  console.log('💾 Invoice saved to localStorage for NFT Gallery:', {
+                    invoiceId: parsedInvoiceId,
+                    hash: finalTxHash,
+                    address
+                  });
+                } else {
+                  console.warn('⚠️ Invalid invoiceId, not saving to localStorage:', invoiceId);
+                }
               } catch (storageErr) {
                 console.warn('⚠️ Failed to save to localStorage:', storageErr);
               }
+            } else {
+              console.warn('⚠️ Missing required data for localStorage save:', {
+                address: !!address,
+                finalTxHash: !!finalTxHash,
+                invoiceId,
+                isPending: invoiceId === 'pending'
+              });
             }
 
             return { success: true, hash: finalTxHash || '', invoiceId };
