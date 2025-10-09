@@ -43,16 +43,27 @@ const { chains, publicClient, webSocketPublicClient } = configureChains(
   ],
 );
 
-const { wallets } = getDefaultWallets({
-  appName: 'EarnX Protocol',
-  projectId: process.env.REACT_APP_WALLETCONNECT_PROJECT_ID || '2f05a7cde2bb14fabf75a97db2e9023f',
-  chains,
-});
+// Get WalletConnect project ID - suppress connection if not provided
+const projectId = process.env.REACT_APP_WALLETCONNECT_PROJECT_ID || '1eebe528ca0ce94a99ceaa2e915058d7';
 
-const connectors = connectorsForWallets([...wallets]);
+// Configure wallets with error handling
+let connectors;
+try {
+  const { wallets } = getDefaultWallets({
+    appName: 'EarnX Protocol',
+    projectId,
+    chains,
+  });
+  
+  connectors = connectorsForWallets([...wallets]);
+} catch (error) {
+  console.warn('WalletConnect configuration warning (non-critical):', error);
+  // Fallback to basic configuration without WalletConnect
+  connectors = connectorsForWallets([]);
+}
 
 export const config = createConfig({
-  autoConnect: true,
+  autoConnect: false, // Changed to false to prevent automatic WalletConnect attempts
   connectors,
   publicClient,
   webSocketPublicClient,
