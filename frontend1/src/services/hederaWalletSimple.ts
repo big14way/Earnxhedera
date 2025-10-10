@@ -35,7 +35,7 @@ class HederaWalletService {
     // Initialize HashConnect with proper parameters
     this.hashconnect = new HashConnect(
       LedgerId.TESTNET,
-      '2f05a7cde2bb14fabf75a97db2e9023f', // projectId
+      process.env.REACT_APP_WALLETCONNECT_PROJECT_ID || '1eebe528ca0ce94a99ceaa2e915058d7', // projectId
       {
         name: "EarnX Protocol",
         description: "African Trade Finance on Hedera",

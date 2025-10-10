@@ -1,13 +1,16 @@
 // src/components/NFTInvoiceGallery.tsx - EarnX Invoice NFT Gallery
 import React, { useState, useEffect } from 'react';
 import {
-  FileText, Shield, TrendingUp, ExternalLink, Hash, Clock, DollarSign,
-  Award, Users, MapPin, Calendar, Target, Zap, Eye, ShoppingCart,
-  Download, Upload, CheckCircle, AlertCircle, XCircle, Loader2, X,
-  Calculator, ArrowRight, Wallet, RefreshCw
+  FileText, Shield, Clock, DollarSign,
+  Award, Eye, ShoppingCart,
+  CheckCircle, AlertCircle, Loader2,
+  RefreshCw
 } from 'lucide-react';
 import { useEarnX } from '../hooks/useEarnX';
 import { useEarnXFixed } from '../hooks/useEarnXFixed';
+import { TransactionStorage } from '../utils/transactionStorage';
+import { NFTDetailsModal } from './NFTDetailsModal';
+import { generateInvoiceNFTMetadata } from '../utils/nftMetadata';
 
 interface InvoiceNFT {
   // Legacy properties for compatibility
@@ -67,10 +70,7 @@ export function NFTInvoiceGallery() {
     loading,
     getAllInvoices,
     getUserInvoices,
-    verifyInvoice,
-    getTransactionUrl,
-    lastTxHash,
-    lastTxUrl
+    verifyInvoice
   } = useEarnX();
   
   console.log('🔗 useEarnX hook data:', { loading, getAllInvoices: typeof getAllInvoices });
@@ -94,6 +94,7 @@ export function NFTInvoiceGallery() {
   const [activeTab, setActiveTab] = useState<'all' | 'owned' | 'marketplace'>('all');
   const [isLoading, setIsLoading] = useState(false);
   const [selectedNFT, setSelectedNFT] = useState<string | null>(null);
+  const [detailsModalNFT, setDetailsModalNFT] = useState<InvoiceNFT | null>(null);
 
   // Use the fixed NFT gallery data as primary source, but maintain local state
   useEffect(() => {
@@ -146,9 +147,100 @@ export function NFTInvoiceGallery() {
     setIsLoading(true);
     let hasData = false;
 
+    // PRIORITY: Check localStorage FIRST (fastest, most reliable)
+    if (address) {
+      try {
+        console.log('🔁 Method 1: Loading from localStorage (highest priority)...');
+        console.log('📍 Current address:', address);
+        const storedTransactions = TransactionStorage.getTransactions(address);
+        console.log('📦 All stored transactions:', storedTransactions);
+        const invoiceSubmissions = storedTransactions.filter(tx => tx.type === 'invoice_submission');
+
+        console.log(`📦 Found ${invoiceSubmissions.length} invoice submissions in localStorage`);
+        if (invoiceSubmissions.length > 0) {
+          console.log('📄 Invoice submissions details:', invoiceSubmissions);
+        }
+
+        if (invoiceSubmissions.length > 0) {
+          const localInvoices = invoiceSubmissions.map((tx, index) => ({
+            id: tx.invoiceId.toString(),
+            status: tx.status === 'confirmed' ? 1 : 0,
+            aprBasisPoints: 1250,
+            dueDate: new Date(tx.timestamp + 90 * 24 * 60 * 60 * 1000),
+            supplier: `Exporter #${tx.invoiceId}`,
+            tokenId: tx.invoiceId.toString(),
+            serialNumber: tx.invoiceId,
+            fullId: `0.0.6903867/${tx.invoiceId}`,
+            name: `EarnX Invoice #${tx.invoiceId}`,
+            description: 'Trade finance invoice NFT',
+            image: generateInvoiceNFTMetadata({
+              id: tx.invoiceId,
+              amount: tx.amount,
+              commodity: 'Trade Goods',
+              supplierCountry: 'NG',
+              buyerCountry: 'KE',
+              dueDate: Math.floor((tx.timestamp + 90 * 24 * 60 * 60 * 1000) / 1000),
+              aprBasisPoints: 1250,
+              verified: tx.status === 'confirmed',
+              status: tx.status === 'confirmed' ? 1 : 0,
+              tokenId: tx.invoiceId.toString(),
+              serialNumber: tx.invoiceId,
+              createdAt: Math.floor(tx.timestamp / 1000),
+            }).image,
+            invoiceId: tx.invoiceId.toString(),
+            verificationId: tx.auditTrailId || '',
+            amount: parseFloat(tx.amount) || 10000,
+            commodity: 'Trade Goods',
+            supplierCountry: 'NG',
+            buyerCountry: 'KE',
+            transactionId: tx.hash,
+            hashScanUrl: `https://hashscan.io/testnet/transaction/${tx.hash}`,
+            hashScanNftUrl: `https://hashscan.io/testnet/token/0.0.6903867/${tx.invoiceId}`,
+            verified: tx.status === 'confirmed',
+            availableForInvestment: tx.status === 'confirmed',
+            createdAt: new Date(tx.timestamp).toISOString(),
+            riskScore: 'A',
+            attributes: [],
+            external_url: `https://earnx.protocol/invoice/${tx.invoiceId}`,
+            earnx_data: {
+              invoiceId: tx.invoiceId.toString(),
+              verificationId: tx.auditTrailId || '',
+              availableForInvestment: tx.status === 'confirmed',
+              protocol: 'EarnX v1.0'
+            }
+          }));
+
+          console.log(`✅ Loaded ${localInvoices.length} invoices from localStorage`);
+          console.log('📊 Setting nftGallery state with:', localInvoices);
+          setNftGallery(localInvoices);
+          setUserInvoices(localInvoices);
+          hasData = true;
+          console.log('✅ State updated - nftGallery should now contain', localInvoices.length, 'items');
+        }
+      } catch (storageError) {
+        console.warn('⚠️ Failed to load from localStorage:', storageError);
+      }
+    }
+
+    // If we have data from localStorage, we can stop here and show it immediately
+    if (hasData) {
+      console.log('✅ Data loaded from localStorage - displaying immediately');
+      setIsLoading(false);
+      // Continue loading from blockchain in background, but don't block UI
+    }
+
+    // Check if wallet is connected before trying blockchain
+    if (!isConnected) {
+      console.log('⚠️ Wallet not connected - showing localStorage data or empty state');
+      setIsLoading(false);
+      return;
+    }
+
     try {
       console.log('🔁 Method 1: Loading from useEarnXFixed fetchNFTGallery...');
-      await fetchNFTGallery();
+      if (fetchNFTGallery && typeof fetchNFTGallery === 'function') {
+        await fetchNFTGallery();
+      }
 
       console.log(`🔄 After fetchNFTGallery: fixedNftGallery.length = ${fixedNftGallery?.length || 0}`);
       console.log(`🔄 Current nftGallery.length = ${nftGallery.length}`);
@@ -165,10 +257,11 @@ export function NFTInvoiceGallery() {
     // Always try the direct contract approach as well
     try {
       console.log('🔁 Method 2: Loading directly from smart contract via getAllInvoices...');
-      const allInvoicesData = await getAllInvoices();
-      console.log(`📄 getAllInvoices returned ${allInvoicesData.length} invoices:`, allInvoicesData);
+      if (getAllInvoices && typeof getAllInvoices === 'function') {
+        const allInvoicesData = await getAllInvoices();
+        console.log(`📄 getAllInvoices returned ${allInvoicesData?.length || 0} invoices:`, allInvoicesData);
 
-      if (allInvoicesData && allInvoicesData.length > 0) {
+        if (allInvoicesData && allInvoicesData.length > 0) {
         // Transform contract data to match InvoiceNFT interface
         const transformedContractData = allInvoicesData.map((invoice: any, index: number) => {
           console.log(`🔄 Transforming invoice ${index + 1}:`, invoice);
@@ -221,16 +314,17 @@ export function NFTInvoiceGallery() {
           };
         });
 
-        console.log(`✅ Transformed ${transformedContractData.length} invoices from contract data`);
-        setNftGallery(transformedContractData);
-        hasData = true;
+          console.log(`✅ Transformed ${transformedContractData.length} invoices from contract data`);
+          setNftGallery(transformedContractData);
+          hasData = true;
+        }
       }
-      
+
     } catch (contractError) {
       console.error('❌ Failed to load from contract:', contractError);
     }
 
-    // Load user's personal invoices 
+    // Load user's personal invoices from blockchain
     if (address) {
       try {
         console.log('🔁 Method 3: Loading user invoices...');
@@ -333,18 +427,31 @@ export function NFTInvoiceGallery() {
     console.log('🔄 useEffect triggered - loadInvoiceData will be called');
     console.log('🔄 useEffect deps:', { isConnected, address });
     loadInvoiceData();
-  }, [isConnected, address, getAllInvoices, getUserInvoices, fetchNFTGallery]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isConnected, address]);
 
   // Filter invoices based on active tab
   const getFilteredInvoices = () => {
+    console.log('🔍 getFilteredInvoices called:', {
+      activeTab,
+      nftGalleryLength: nftGallery.length,
+      userInvoicesLength: userInvoices.length
+    });
+
+    let filtered;
     switch (activeTab) {
       case 'owned':
-        return userInvoices;
+        filtered = userInvoices;
+        break;
       case 'marketplace':
-        return nftGallery.filter(nft => nft.verified && nft.availableForInvestment);
+        filtered = nftGallery.filter(nft => nft.verified && nft.availableForInvestment);
+        break;
       default:
-        return nftGallery;
+        filtered = nftGallery;
     }
+
+    console.log('📊 Returning', filtered.length, 'filtered invoices for tab:', activeTab);
+    return filtered;
   };
 
   // Get status display info
@@ -841,7 +948,7 @@ export function NFTInvoiceGallery() {
                       {/* Actions */}
                       <div className="mt-4 flex gap-2">
                         <button
-                          onClick={() => setSelectedNFT(invoice.id)}
+                          onClick={() => setDetailsModalNFT(invoice)}
                           className="flex-1 bg-blue-600 text-white px-3 py-2 rounded-lg hover:bg-blue-700 transition-colors text-sm flex items-center justify-center gap-2"
                         >
                           <Eye className="w-4 h-4" />
@@ -982,6 +1089,16 @@ export function NFTInvoiceGallery() {
              'No invoice NFTs have been created yet.'}
           </p>
         </div>
+      )}
+
+      {/* NFT Details Modal */}
+      {detailsModalNFT && (
+        <NFTDetailsModal
+          nft={detailsModalNFT}
+          isOpen={!!detailsModalNFT}
+          onClose={() => setDetailsModalNFT(null)}
+          currentUserAddress={address}
+        />
       )}
     </div>
   );
