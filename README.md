@@ -600,7 +600,7 @@ vercel deploy --prebuilt
 vercel deploy --prod
 
 # Or use alias
-vercel alias <deployment-url> earnx-protocol.vercel.app
+vercel alias <deployment-url> hederaearnx.vercel.app
 ```
 
 ### Post-Deployment Checklist
@@ -612,7 +612,7 @@ vercel alias <deployment-url> earnx-protocol.vercel.app
 - ✅ Validate HashScan links work
 - ✅ Monitor error logs in Vercel dashboard
 
-**Live Demo:** [https://earnx-protocol.vercel.app](https://earnx-protocol.vercel.app)
+**Live Demo:** [https://hederaearnx.vercel.app](https://hederaearnx.vercel.app)
 
 ## 🔐 Security Best Practices
 
@@ -828,7 +828,7 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 ## 📞 Contact & Support
 
-- **Website**: [earnx-protocol.vercel.app](https://earnx-protocol.vercel.app)
+- **Website**: [hederaearnx.vercel.app](https://hederaearnx.vercel.app)
 - **Email**: support@earnxprotocol.com
 - **Twitter**: [@EarnXProtocol](https://twitter.com/EarnXProtocol)
 - **Discord**: [Join our community](https://discord.gg/earnx)
